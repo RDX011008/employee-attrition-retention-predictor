@@ -154,6 +154,12 @@ def compute_benchmarks_and_defaults(df: pd.DataFrame, fallback_defaults: dict[st
         if col in df.columns and df[col].dropna().size > 0:
             defaults[col] = str(df[col].mode().iloc[0])
 
+    # Keep modal JobRole and Department mutually consistent
+    if "Department" in df.columns and "JobRole" in df.columns and defaults.get("JobRole"):
+        role_rows = df[df["JobRole"].astype(str) == str(defaults["JobRole"])]
+        if not role_rows.empty:
+            defaults["Department"] = str(role_rows["Department"].mode().iloc[0])
+
     if "JobRole" in df.columns and "JobLevel" in df.columns and "MonthlyIncome" in df.columns:
         role_level_med = {
             f"{role}|{int(lvl)}": round(float(val), 2)
@@ -268,7 +274,7 @@ def train_and_evaluate_dataset(
     lr_prod = Pipeline(
         [
             ("preprocessor", build_preprocessor()),
-            ("model", LogisticRegression(max_iter=1500, random_state=42)),
+            ("model", LogisticRegression(max_iter=1500, class_weight="balanced", C=0.8, random_state=42)),
         ]
     )
     lr_prod.fit(X, y)

@@ -82,39 +82,39 @@ def analyze_reasons(
     if overtime == "Yes":
         risk_reasons.append(
             {
-                "category": "Policy & Workload",
+                "category": "Workload & Hours",
                 "severity": "High",
-                "title": "Frequent Overtime Burden",
-                "detail": "Working overtime is one of the strongest predictors of burnout and short-tenure attrition in this organization.",
+                "title": "Frequent Overtime",
+                "detail": "Regular extra hours push burnout up fast and drive early exits.",
             }
         )
-        actions.append("Audit workload distribution and reduce mandatory overtime or offer compensatory time off.")
+        actions.append("Trim recurring overtime or add comp time off after heavy sprints.")
     else:
         protective_factors.append(
             {
-                "category": "Policy & Workload",
-                "title": "Balanced Overtime Load",
-                "detail": "No overtime requirement helps maintain sustainable daily workload.",
+                "category": "Workload & Hours",
+                "title": "Standard Hours (No Overtime)",
+                "detail": "Steady work hours help keep weekly stress in check.",
             }
         )
 
     if distance >= 18:
         risk_reasons.append(
             {
-                "category": "Commute Struggle",
+                "category": "Commute",
                 "severity": "High",
-                "title": f"Long Commute ({int(distance)} km from home)",
-                "detail": "Employees travelling 18+ units face high daily commute fatigue, directly correlating with elevated turnover.",
+                "title": f"Long Commute ({int(distance)} km)",
+                "detail": f"Travelling {int(distance)} km each way wears people down over a normal week.",
             }
         )
-        actions.append("Offer hybrid/remote flexibility or commuter transport allowance to offset travel strain.")
+        actions.append("Offer hybrid days or travel support to cut down commute fatigue.")
     elif distance >= 10:
         risk_reasons.append(
             {
-                "category": "Commute Struggle",
+                "category": "Commute",
                 "severity": "Medium",
-                "title": f"Moderate Commute ({int(distance)} km from home)",
-                "detail": "Above-average travel distance adds daily friction when combined with overtime or low satisfaction.",
+                "title": f"Moderate Commute ({int(distance)} km)",
+                "detail": "A mid-to-long commute adds daily friction, especially alongside overtime.",
             }
         )
     elif distance <= 5:
@@ -122,7 +122,7 @@ def analyze_reasons(
             {
                 "category": "Commute",
                 "title": f"Short Commute ({int(distance)} km)",
-                "detail": "Close proximity to workplace minimizes commute stress.",
+                "detail": "Living close to the office removes daily travel drain.",
             }
         )
 
@@ -130,25 +130,25 @@ def analyze_reasons(
         label = ORDINAL_LABELS["EnvironmentSatisfaction"].get(env_sat, str(env_sat))
         risk_reasons.append(
             {
-                "category": "Work Environment",
+                "category": "Workplace",
                 "severity": "High" if env_sat == 1 else "Medium",
-                "title": f"Low Environment Satisfaction ({env_sat} - {label})",
-                "detail": "Dissatisfaction with workplace culture, policies, or physical/team environment increases exit intent.",
+                "title": f"Low Environment Rating ({env_sat} - {label})",
+                "detail": "Frustration with day-to-day setup, policies, or culture makes people look elsewhere.",
             }
         )
-        actions.append("Conduct a 1-on-1 culture & workspace check-in to address immediate environment pain points.")
+        actions.append("Run a candid 1-on-1 check-in to fix workspace or policy blockers.")
 
     if job_sat <= 2:
         label = ORDINAL_LABELS["JobSatisfaction"].get(job_sat, str(job_sat))
         risk_reasons.append(
             {
-                "category": "Role Satisfaction",
+                "category": "Day-to-Day Work",
                 "severity": "High" if job_sat == 1 else "Medium",
                 "title": f"Low Job Satisfaction ({job_sat} - {label})",
-                "detail": "Low day-to-day role fulfillment signals mismatch between responsibilities and expectations.",
+                "detail": "Low fulfillment usually points to a mismatch with actual tasks or growth.",
             }
         )
-        actions.append("Realign project assignments with employee skill strengths and career goals.")
+        actions.append("Shift project scope toward work that fits their core skills.")
 
     if wlb <= 2:
         label = ORDINAL_LABELS["WorkLifeBalance"].get(wlb, str(wlb))
@@ -156,11 +156,11 @@ def analyze_reasons(
             {
                 "category": "Work-Life Balance",
                 "severity": "High" if wlb == 1 else "Medium",
-                "title": f"Strained Work-Life Balance ({wlb} - {label})",
-                "detail": "Poor work-life balance accelerates early attrition, especially alongside overtime or frequent travel.",
+                "title": f"Tight Work-Life Balance ({wlb} - {label})",
+                "detail": "Little downtime left outside work speeds up turnover within the first couple of years.",
             }
         )
-        actions.append("Establish protected off-hours and flexible scheduling boundaries.")
+        actions.append("Set clearer after-hours boundaries and flexible scheduling.")
 
     if job_inv <= 2:
         label = ORDINAL_LABELS["JobInvolvement"].get(job_inv, str(job_inv))
@@ -169,7 +169,7 @@ def analyze_reasons(
                 "category": "Engagement",
                 "severity": "Medium",
                 "title": f"Low Job Involvement ({job_inv} - {label})",
-                "detail": "Disengagement from core project ownership increases likelihood of leaving mid-project.",
+                "detail": "Feeling disconnected from project ownership makes leaving mid-project much easier.",
             }
         )
 
@@ -177,20 +177,20 @@ def analyze_reasons(
         label = ORDINAL_LABELS["RelationshipSatisfaction"].get(rel_sat, str(rel_sat))
         risk_reasons.append(
             {
-                "category": "Team Dynamics",
+                "category": "Team Rapport",
                 "severity": "Medium",
-                "title": f"Low Relationship Satisfaction ({rel_sat} - {label})",
-                "detail": "Weak peer or manager rapport reduces organizational stickiness.",
+                "title": f"Low Team Satisfaction ({rel_sat} - {label})",
+                "detail": "Weak support from peers or managers lowers day-to-day motivation to stay.",
             }
         )
 
     if travel == "Travel_Frequently":
         risk_reasons.append(
             {
-                "category": "Policy & Travel",
+                "category": "Travel",
                 "severity": "Medium",
-                "title": "Frequent Business Travel",
-                "detail": "Frequent travel disrupts personal routines and raises attrition probability.",
+                "title": "Frequent Work Travel",
+                "detail": "Constant business trips disrupt personal routines and add burnout risk.",
             }
         )
 
@@ -198,50 +198,50 @@ def analyze_reasons(
     if income_gap_pct <= -15:
         risk_reasons.append(
             {
-                "category": "Salary vs. Skills",
+                "category": "Pay vs. Peers",
                 "severity": "High",
                 "title": f"Underpaid vs. Peers ({abs(income_gap_pct):.1f}% below median)",
-                "detail": f"Monthly income (${income:,.0f}) trails the Level {job_level} {job_role or 'peer'} median (${peer_median:,.0f}).",
+                "detail": f"${income:,.0f}/mo trails the Level {job_level} {job_role or 'peer'} median (${peer_median:,.0f}).",
             }
         )
         actions.append(
-            f"Review compensation toward the Level {job_level} peer median (${peer_median:,.0f}/month) to retain skills."
+            f"Adjust pay closer to the Level {job_level} peer median (${peer_median:,.0f}/mo)."
         )
     elif income_gap_pct >= 10:
         protective_factors.append(
             {
-                "category": "Salary vs. Skills",
-                "title": f"Competitive Compensation (+{income_gap_pct:.1f}% above peer median)",
-                "detail": f"Monthly income (${income:,.0f}) compares favorably against peer median (${peer_median:,.0f}).",
+                "category": "Pay vs. Peers",
+                "title": f"Competitive Pay (+{income_gap_pct:.1f}% above peers)",
+                "detail": f"${income:,.0f}/mo sits cleanly ahead of the ${peer_median:,.0f} peer median.",
             }
         )
 
     if hike <= 12 and income_gap_pct < 0:
         risk_reasons.append(
             {
-                "category": "Compensation Growth",
+                "category": "Pay Growth",
                 "severity": "Medium",
-                "title": f"Modest Salary Hike ({hike:.0f}%)",
-                "detail": "Below-median pay paired with a modest annual hike creates strong external-offer sensitivity.",
+                "title": f"Small Annual Raise ({hike:.0f}%)",
+                "detail": "Below-median pay paired with a modest raise makes outside offers hard to ignore.",
             }
         )
 
     if stock == 0:
         risk_reasons.append(
             {
-                "category": "Retention Incentives",
+                "category": "Long-Term Upside",
                 "severity": "Medium",
-                "title": "Zero Stock Option Level (Level 0)",
-                "detail": "Lack of equity/long-term vesting incentives lowers switching cost for external recruiters.",
+                "title": "No Stock Options (Level 0)",
+                "detail": "Without equity vesting over time, there is less financial reason to stay through a full cycle.",
             }
         )
-        actions.append("Consider retention bonus or stock option grant tied to 12–24 month project milestones.")
+        actions.append("Add a 12-to-24-month retention bonus or equity grant.")
     elif stock >= 1:
         protective_factors.append(
             {
-                "category": "Retention Incentives",
+                "category": "Long-Term Upside",
                 "title": f"Active Stock Options (Level {stock})",
-                "detail": "Equity participation strengthens medium-term retention.",
+                "detail": "Vesting equity gives a tangible reason to stick around longer.",
             }
         )
 
@@ -249,76 +249,76 @@ def analyze_reasons(
     if years_co <= 2:
         risk_reasons.append(
             {
-                "category": "Early Tenure Window",
+                "category": "Early Tenure",
                 "severity": "High" if years_co <= 1 else "Medium",
-                "title": f"Critical 0–2 Year Tenure Window ({years_co:.0f} yrs at company)",
-                "detail": "Employees within their first 1–2 years exhibit the highest exit velocity before projects mature.",
+                "title": f"0–2 Year Turnover Window ({years_co:.0f} yrs here)",
+                "detail": "The first two years carry the highest exit rate before habits and trust settle in.",
             }
         )
-        actions.append("Assign a dedicated mentor and conduct 90-day career path check-ins.")
+        actions.append("Pair with a mentor and set clear 90-day growth milestones.")
     elif years_co >= 6:
         protective_factors.append(
             {
-                "category": "Tenure Stability",
-                "title": f"Established Company Tenure ({years_co:.0f} yrs)",
-                "detail": "Longer organizational tenure strongly lowers immediate attrition probability.",
+                "category": "Tenure",
+                "title": f"Established Tenure ({years_co:.0f} yrs)",
+                "detail": "Longer time at the company generally goes hand-in-hand with lower exit risk.",
             }
         )
 
     if years_promo >= 4 and years_co >= 4:
         risk_reasons.append(
             {
-                "category": "Career Progression",
+                "category": "Growth Path",
                 "severity": "Medium",
-                "title": f"Promotion Stagnation ({years_promo:.0f} yrs since last promotion)",
-                "detail": "Extended time without role advancement can trigger departure despite tenure.",
+                "title": f"{years_promo:.0f} Years Since Last Promotion",
+                "detail": "Going years without role growth pushes experienced staff to look outside.",
             }
         )
-        actions.append("Define a clear promotion or skill-tier progression roadmap within the next review cycle.")
+        actions.append("Map out a concrete next-level skill or promotion timeline.")
 
     if num_companies >= 4:
         risk_reasons.append(
             {
-                "category": "Career Mobility",
+                "category": "Job History",
                 "severity": "Medium",
-                "title": f"High Past Job Mobility ({num_companies} prior companies)",
-                "detail": "History of frequent employer changes indicates higher willingness to switch roles.",
+                "title": f"Frequent Past Moves ({num_companies} companies)",
+                "detail": "Switching teams often in the past usually signals comfort changing jobs again.",
             }
         )
 
     if years_mgr == 0 and years_co >= 1:
         risk_reasons.append(
             {
-                "category": "Management Stability",
+                "category": "Manager Change",
                 "severity": "Low",
-                "title": "New Manager Transition (< 1 yr with current manager)",
-                "detail": "Recent manager changes can destabilize expectations during ongoing projects.",
+                "title": "New Manager (< 1 yr together)",
+                "detail": "Recent manager shifts can create uncertainty around expectations.",
             }
         )
 
     if age <= 26 and marital == "Single":
         risk_reasons.append(
             {
-                "category": "Demographic Mobility",
+                "category": "Mobility",
                 "severity": "Low",
-                "title": f"Early-Career Mobility Profile (Age {age}, Single)",
-                "detail": "Younger single professionals statistically explore external opportunities more readily.",
+                "title": f"High Career Mobility (Age {age}, Single)",
+                "detail": "Early-career single professionals tend to switch roles faster when better pay appears.",
             }
         )
 
-    # Ensure at least one summary message even for ultra-low-risk profiles
+    # Ensure at least one summary message even for low-risk profiles
     if not risk_reasons:
         risk_reasons.append(
             {
-                "category": "Overall Profile",
+                "category": "Overall Check",
                 "severity": "Low",
-                "title": "No Major Risk Red Flags Detected",
-                "detail": "Compensation, satisfaction, commute, and tenure indicators align well with retained employees.",
+                "title": "Low Turnover Signals",
+                "detail": "Pay, hours, commute, and satisfaction sit in a healthy range right now.",
             }
         )
 
     if not actions:
-        actions.append("Maintain current compensation competitiveness and periodic career growth check-ins.")
+        actions.append("Keep pay aligned with peers and check in regularly on career goals.")
 
     retention_pct = round((1.0 - attrition_prob) * 100.0, 2)
     risk_pct = round(attrition_prob * 100.0, 2)

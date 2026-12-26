@@ -31,6 +31,8 @@
   let BASELINE = null;
   let ACTIVE_STATE = null;
 
+  const yieldToPaint = () => new Promise((resolve) => setTimeout(resolve, 16));
+
   function seededRng(seed) {
     let s = seed >>> 0;
     return function () {
@@ -158,6 +160,10 @@
       const strs = rows.map((r) => r[col]).filter((v) => v !== null && v !== undefined && v !== "").map(String);
       if (strs.length) defaults[col] = mode(strs);
     }
+    if (defaults.JobRole) {
+      const matchingDepts = rows.filter((r) => String(r.JobRole) === String(defaults.JobRole)).map((r) => r.Department).filter(Boolean);
+      if (matchingDepts.length) defaults.Department = mode(matchingDepts);
+    }
 
     const roleLevelMap = new Map();
     const roleMap = new Map();
@@ -276,7 +282,6 @@
       (item, idx, arr) => arr.findIndex((x) => x.f === item.f) === idx
     );
 
-    // Distance by Role & Attrition
     const roleDist = new Map();
     for (const r of rows) {
       const role = String(r.JobRole || "");
@@ -295,7 +300,6 @@
       }))
       .sort((a, b) => b.yes - a.yes);
 
-    // MonthlyIncome by Education & Attrition
     const eduInc = new Map();
     for (const r of rows) {
       const edu = Math.round(safeNum(r.Education, 3));
@@ -364,7 +368,7 @@
     };
   }
 
-  // ==================== ENCODING & SCORING ====================
+  // ==================== ENCODING & MODEL INFERENCE ====================
   function fitEncoder(rows) {
     const numMeans = [];
     const numStds = [];
@@ -398,6 +402,30 @@
     });
   }
 
+  function evalSerializedTree(tr, row) {
+    let idx = 0;
+    while (tr.l[idx] !== -1) {
+      const feat = tr.f[idx];
+      idx = row[feat] <= tr.t[idx] ? tr.l[idx] : tr.r[idx];
+    }
+    return tr.v[idx];
+  }
+
+  function buildBestPredictorFromSerialized(bestModelObj) {
+    if (!bestModelObj) return null;
+    if (bestModelObj.kind === "forest" && Array.isArray(bestModelObj.trees)) {
+      const trees = bestModelObj.trees;
+      return (X) => X.map((row) => trees.reduce((acc, t) => acc + evalSerializedTree(t, row), 0) / trees.length);
+    }
+    if (bestModelObj.kind === "logistic") {
+      return (X) => predictLinear(X, bestModelObj.weights, bestModelObj.intercept, true);
+    }
+    if (bestModelObj.kind === "linear") {
+      return (X) => predictLinear(X, bestModelObj.weights, bestModelObj.intercept, false);
+    }
+    return null;
+  }
+
   function predictLinear(X, weights, intercept, useSigmoid = true) {
     return X.map((row) => {
       let z = intercept;
@@ -416,12 +444,12 @@
 
     const w = new Float64Array(d);
     let b = balanced ? 0 : Math.log(Math.max(1, pos) / Math.max(1, neg));
-    const lr = 0.14;
+    const lr = 0.15;
 
     for (let ep = 0; ep < epochs; ep++) {
       const gradW = new Float64Array(d);
       let gradB = 0;
-      const stepLr = lr / (1 + 0.015 * ep);
+      const stepLr = lr / (1 + 0.014 * ep);
       for (let i = 0; i < n; i++) {
         let z = b;
         const row = X[i];
@@ -467,7 +495,7 @@
   function trainRidge(X, y, alpha = 10.0) {
     const n = X.length;
     const d = X[0].length;
-    const m = d + 1; // bias at index 0
+    const m = d + 1;
     const A = Array.from({ length: m }, () => new Array(m).fill(0));
     const rhs = new Array(m).fill(0);
     for (let i = 0; i < n; i++) {
@@ -543,7 +571,6 @@
       });
   }
 
-  // CART Tree supporting Classification (weighted Gini), Regression (MSE), ExtraTrees (random thresholds)
   function buildTree(X, targets, weights, indices, depth, maxDepth, minLeaf, featSubset, extraRandom, rng, modeType) {
     let wSum = 0, wySum = 0;
     for (const i of indices) { wSum += weights[i]; wySum += weights[i] * targets[i]; }
@@ -705,7 +732,6 @@
   }
 
   function trainRbfSvm(X, y, rng) {
-    // Random Fourier Feature RBF map + Balanced L2 Logistic margin classifier
     const d = X[0].length;
     const nFeat = 48;
     const gamma = 1 / Math.max(1, d);
@@ -751,7 +777,6 @@
     const tss = yTest.reduce((acc, y) => acc + (y - yMean) ** 2, 0);
     const r2 = tss > 1e-12 ? 1 - mseSum / tss : 0;
 
-    // ROC Curve & AUC
     const pairs = yTest.map((y, i) => ({ y, s: scores[i] })).sort((a, b) => b.s - a.s);
     const totalP = pairs.filter((p) => p.y === 1).length;
     const totalN = n - totalP;
@@ -795,7 +820,53 @@
     };
   }
 
-  function trainAll13ClientModels(rows) {
+  function fitNamedPredictor(name, X, y, rng) {
+    switch (name) {
+      case "Logistic Regression": {
+        const m = trainLogisticRegression(X, y, 1.0, true, 190);
+        return (Xt) => predictLinear(Xt, m.weights, m.intercept, true);
+      }
+      case "Linear Regression": {
+        const m = trainRidge(X, y, 0.05);
+        return (Xt) => predictLinear(Xt, m.weights, m.intercept, false);
+      }
+      case "Ridge Regression": {
+        const m = trainRidge(X, y, 10.0);
+        return (Xt) => predictLinear(Xt, m.weights, m.intercept, false);
+      }
+      case "Gaussian Naive Bayes":
+        return trainGaussianNB(X, y);
+      case "K-Nearest Neighbors (KNN)":
+        return trainKNN(X, y, 7);
+      case "Decision Tree Classifier": {
+        const pos = y.reduce((a, b) => a + b, 0);
+        const neg = y.length - pos;
+        const w = y.map((v) => (v === 1 ? y.length / (2 * Math.max(1, pos)) : y.length / (2 * Math.max(1, neg))));
+        const tr = buildTree(X, y, w, Array.from({ length: X.length }, (_, i) => i), 0, 6, 4, X[0].length, false, rng, "gini");
+        return (Xt) => Xt.map((r) => evalTree(tr, r));
+      }
+      case "Random Forest Classifier":
+        return trainForest(X, y, 24, 9, false, false, rng);
+      case "Extra Trees Classifier":
+        return trainForest(X, y, 24, 10, true, false, rng);
+      case "Random Forest Regressor":
+        return trainForest(X, y, 24, 9, false, true, rng);
+      case "Gradient Boosting Classifier":
+        return trainGBDT(X, y, 28, 0.09, 3, 0, rng);
+      case "XGBoost Classifier":
+        return trainGBDT(X, y, 32, 0.09, 4, 2.0, rng);
+      case "AdaBoost Classifier":
+        return trainAdaBoost(X, y, 26, rng);
+      case "Support Vector Classifier (SVC)":
+        return trainRbfSvm(X, y, rng);
+      default: {
+        const m = trainLogisticRegression(X, y, 1.0, true, 190);
+        return (Xt) => predictLinear(Xt, m.weights, m.intercept, true);
+      }
+    }
+  }
+
+  async function trainAll13ClientModels(rows, onProgress) {
     const rng = seededRng(42);
     const yesIdx = [], noIdx = [];
     rows.forEach((r, i) => (r.Attrition === "Yes" ? yesIdx : noIdx).push(i));
@@ -822,47 +893,44 @@
     const XTrain = transformRows(trainRows, enc);
     const XTest = transformRows(testRows, enc);
 
-    const lrModel = trainLogisticRegression(XTrain, yTrain, 1.0, true, 190);
-    const linModel = trainRidge(XTrain, yTrain, 0.05);
-    const ridgeModel = trainRidge(XTrain, yTrain, 10.0);
-    const nbPred = trainGaussianNB(XTrain, yTrain);
-    const knnPred = trainKNN(XTrain, yTrain, 7);
-    const dtTree = buildTree(XTrain, yTrain, yTrain.map((v) => (v === 1 ? trainRows.length / (2 * Math.max(1, yTrain.filter(Boolean).length)) : trainRows.length / (2 * Math.max(1, yTrain.filter((x) => !x).length)))), Array.from({ length: XTrain.length }, (_, i) => i), 0, 6, 4, XTrain[0].length, false, rng, "gini");
-    const rfPred = trainForest(XTrain, yTrain, 24, 9, false, false, rng);
-    const etPred = trainForest(XTrain, yTrain, 24, 10, true, false, rng);
-    const rfRegPred = trainForest(XTrain, yTrain, 24, 9, false, true, rng);
-    const gbPred = trainGBDT(XTrain, yTrain, 28, 0.09, 3, 0, rng);
-    const xgbPred = trainGBDT(XTrain, yTrain, 32, 0.09, 4, 2.0, rng);
-    const adaPred = trainAdaBoost(XTrain, yTrain, 26, rng);
-    const svcPred = trainRbfSvm(XTrain, yTrain, rng);
+    const modelSpecs = [
+      ["Logistic Regression", "Classification"],
+      ["Random Forest Classifier", "Classification"],
+      ["Gradient Boosting Classifier", "Classification"],
+      ["XGBoost Classifier", "Classification"],
+      ["Extra Trees Classifier", "Classification"],
+      ["AdaBoost Classifier", "Classification"],
+      ["Decision Tree Classifier", "Classification"],
+      ["Support Vector Classifier (SVC)", "Classification"],
+      ["K-Nearest Neighbors (KNN)", "Classification"],
+      ["Gaussian Naive Bayes", "Classification"],
+      ["Linear Regression", "Regression"],
+      ["Ridge Regression", "Regression"],
+      ["Random Forest Regressor", "Regression"],
+    ];
 
-    const predictors = {
-      "Logistic Regression": { type: "Classification", fn: (X) => predictLinear(X, lrModel.weights, lrModel.intercept, true) },
-      "Random Forest Classifier": { type: "Classification", fn: rfPred },
-      "Gradient Boosting Classifier": { type: "Classification", fn: gbPred },
-      "XGBoost Classifier": { type: "Classification", fn: xgbPred },
-      "Extra Trees Classifier": { type: "Classification", fn: etPred },
-      "AdaBoost Classifier": { type: "Classification", fn: adaPred },
-      "Decision Tree Classifier": { type: "Classification", fn: (X) => X.map((r) => evalTree(dtTree, r)) },
-      "Support Vector Classifier (SVC)": { type: "Classification", fn: svcPred },
-      "K-Nearest Neighbors (KNN)": { type: "Classification", fn: knnPred },
-      "Gaussian Naive Bayes": { type: "Classification", fn: nbPred },
-      "Linear Regression": { type: "Regression", fn: (X) => predictLinear(X, linModel.weights, linModel.intercept, false) },
-      "Ridge Regression": { type: "Regression", fn: (X) => predictLinear(X, ridgeModel.weights, ridgeModel.intercept, false) },
-      "Random Forest Regressor": { type: "Regression", fn: rfRegPred },
-    };
+    const results = [];
+    for (let i = 0; i < modelSpecs.length; i++) {
+      const [name, mType] = modelSpecs[i];
+      if (onProgress) onProgress({ stage: 3, progress: 35 + Math.round(((i + 1) / modelSpecs.length) * 45), label: `Training ${name} (${i + 1}/13)` });
+      await yieldToPaint();
+      const predFn = fitNamedPredictor(name, XTrain, yTrain, seededRng(42 + i));
+      results.push(evaluateScores(name, mType, yTest, predFn(XTest)));
+    }
 
-    const results = Object.entries(predictors).map(([name, cfg]) =>
-      evaluateScores(name, cfg.type, yTest, cfg.fn(XTest))
-    );
     results.sort((a, b) => (b.roc_auc !== a.roc_auc ? b.roc_auc - a.roc_auc : b.f1_score - a.f1_score));
+    const bestCls = results.find((m) => m.type === "Classification") || results[0];
+    const bestName = bestCls.model;
 
-    // Fit full-dataset Logistic Regression + full-dataset winning-model predictor for live Tab 2 & Top 10
+    if (onProgress) onProgress({ stage: 4, progress: 86, label: `Refitting ${bestName} on full sheet...` });
+    await yieldToPaint();
+
+    // Refit BOTH the actual winning model and balanced LR on 100% of active rows for live Tab 2 + Top 10 predictions
     const fullEnc = fitEncoder(rows);
     const XFull = transformRows(rows, fullEnc);
     const yFull = rows.map((r) => (r.Attrition === "Yes" ? 1 : 0));
     const lrFull = trainLogisticRegression(XFull, yFull, 1.0, true, 190);
-    const bestName = results[0].model;
+    const bestFullFn = fitNamedPredictor(bestName, XFull, yFull, seededRng(101));
 
     return {
       bestModelName: bestName,
@@ -872,7 +940,12 @@
         best_model: bestName,
         models: results,
       },
-      modelParams: { encoder: fullEnc, weights: lrFull.weights, intercept: lrFull.intercept },
+      modelParams: {
+        encoder: fullEnc,
+        weights: lrFull.weights,
+        intercept: lrFull.intercept,
+        bestPredictFn: bestFullFn,
+      },
     };
   }
 
@@ -912,86 +985,86 @@
     const incomeGapPct = peerMedian > 0 ? ((income - peerMedian) / peerMedian) * 100 : 0;
 
     if (overtime === "Yes") {
-      riskReasons.push({ category: "Policy & Workload", severity: "High", title: "Frequent Overtime Burden", detail: "Working overtime is one of the strongest predictors of burnout and short-tenure attrition in this organization." });
-      actions.push("Audit workload distribution and reduce mandatory overtime or offer compensatory time off.");
+      riskReasons.push({ category: "Workload & Hours", severity: "High", title: "Frequent Overtime", detail: "Regular extra hours push burnout up fast and drive early exits." });
+      actions.push("Trim recurring overtime or add comp time off after heavy sprints.");
     } else {
-      protectiveFactors.push({ category: "Policy & Workload", title: "Balanced Overtime Load", detail: "No overtime requirement helps maintain sustainable daily workload." });
+      protectiveFactors.push({ category: "Workload & Hours", title: "Standard Hours (No Overtime)", detail: "Steady work hours help keep weekly stress in check." });
     }
 
     if (distance >= 18) {
-      riskReasons.push({ category: "Commute Struggle", severity: "High", title: `Long Commute (${Math.round(distance)} km from home)`, detail: "Employees travelling 18+ units face high daily commute fatigue, directly correlating with elevated turnover." });
-      actions.push("Offer hybrid/remote flexibility or commuter transport allowance to offset travel strain.");
+      riskReasons.push({ category: "Commute", severity: "High", title: `Long Commute (${Math.round(distance)} km)`, detail: `Travelling ${Math.round(distance)} km each way wears people down over a normal week.` });
+      actions.push("Offer hybrid days or travel support to cut down commute fatigue.");
     } else if (distance >= 10) {
-      riskReasons.push({ category: "Commute Struggle", severity: "Medium", title: `Moderate Commute (${Math.round(distance)} km from home)`, detail: "Above-average travel distance adds daily friction when combined with overtime or low satisfaction." });
+      riskReasons.push({ category: "Commute", severity: "Medium", title: `Moderate Commute (${Math.round(distance)} km)`, detail: "A mid-to-long commute adds daily friction, especially alongside overtime." });
     } else if (distance <= 5) {
-      protectiveFactors.push({ category: "Commute", title: `Short Commute (${Math.round(distance)} km)`, detail: "Close proximity to workplace minimizes commute stress." });
+      protectiveFactors.push({ category: "Commute", title: `Short Commute (${Math.round(distance)} km)`, detail: "Living close to the office removes daily travel drain." });
     }
 
     if (envSat <= 2) {
-      riskReasons.push({ category: "Work Environment", severity: envSat === 1 ? "High" : "Medium", title: `Low Environment Satisfaction (${envSat} - ${ORDINAL_LABELS.EnvironmentSatisfaction[envSat] || envSat})`, detail: "Dissatisfaction with workplace culture, policies, or physical/team environment increases exit intent." });
-      actions.push("Conduct a 1-on-1 culture & workspace check-in to address immediate environment pain points.");
+      riskReasons.push({ category: "Workplace", severity: envSat === 1 ? "High" : "Medium", title: `Low Environment Rating (${envSat} - ${ORDINAL_LABELS.EnvironmentSatisfaction[envSat] || envSat})`, detail: "Frustration with day-to-day setup, policies, or culture makes people look elsewhere." });
+      actions.push("Run a candid 1-on-1 check-in to fix workspace or policy blockers.");
     }
     if (jobSat <= 2) {
-      riskReasons.push({ category: "Role Satisfaction", severity: jobSat === 1 ? "High" : "Medium", title: `Low Job Satisfaction (${jobSat} - ${ORDINAL_LABELS.JobSatisfaction[jobSat] || jobSat})`, detail: "Low day-to-day role fulfillment signals mismatch between responsibilities and expectations." });
-      actions.push("Realign project assignments with employee skill strengths and career goals.");
+      riskReasons.push({ category: "Day-to-Day Work", severity: jobSat === 1 ? "High" : "Medium", title: `Low Job Satisfaction (${jobSat} - ${ORDINAL_LABELS.JobSatisfaction[jobSat] || jobSat})`, detail: "Low fulfillment usually points to a mismatch with actual tasks or growth." });
+      actions.push("Shift project scope toward work that fits their core skills.");
     }
     if (wlb <= 2) {
-      riskReasons.push({ category: "Work-Life Balance", severity: wlb === 1 ? "High" : "Medium", title: `Strained Work-Life Balance (${wlb} - ${ORDINAL_LABELS.WorkLifeBalance[wlb] || wlb})`, detail: "Poor work-life balance accelerates early attrition, especially alongside overtime or frequent travel." });
-      actions.push("Establish protected off-hours and flexible scheduling boundaries.");
+      riskReasons.push({ category: "Work-Life Balance", severity: wlb === 1 ? "High" : "Medium", title: `Tight Work-Life Balance (${wlb} - ${ORDINAL_LABELS.WorkLifeBalance[wlb] || wlb})`, detail: "Little downtime left outside work speeds up turnover within the first couple of years." });
+      actions.push("Set clearer after-hours boundaries and flexible scheduling.");
     }
     if (jobInv <= 2) {
-      riskReasons.push({ category: "Engagement", severity: "Medium", title: `Low Job Involvement (${jobInv} - ${ORDINAL_LABELS.JobInvolvement[jobInv] || jobInv})`, detail: "Disengagement from core project ownership increases likelihood of leaving mid-project." });
+      riskReasons.push({ category: "Engagement", severity: "Medium", title: `Low Job Involvement (${jobInv} - ${ORDINAL_LABELS.JobInvolvement[jobInv] || jobInv})`, detail: "Feeling disconnected from project ownership makes leaving mid-project much easier." });
     }
     if (relSat <= 2) {
-      riskReasons.push({ category: "Team Dynamics", severity: "Medium", title: `Low Relationship Satisfaction (${relSat} - ${ORDINAL_LABELS.RelationshipSatisfaction[relSat] || relSat})`, detail: "Weak peer or manager rapport reduces organizational stickiness." });
+      riskReasons.push({ category: "Team Rapport", severity: "Medium", title: `Low Team Satisfaction (${relSat} - ${ORDINAL_LABELS.RelationshipSatisfaction[relSat] || relSat})`, detail: "Weak support from peers or managers lowers day-to-day motivation to stay." });
     }
     if (travel === "Travel_Frequently") {
-      riskReasons.push({ category: "Policy & Travel", severity: "Medium", title: "Frequent Business Travel", detail: "Frequent travel disrupts personal routines and raises attrition probability." });
+      riskReasons.push({ category: "Travel", severity: "Medium", title: "Frequent Work Travel", detail: "Constant business trips disrupt personal routines and add burnout risk." });
     }
 
     if (incomeGapPct <= -15) {
-      riskReasons.push({ category: "Salary vs. Skills", severity: "High", title: `Underpaid vs. Peers (${Math.abs(incomeGapPct).toFixed(1)}% below median)`, detail: `Monthly income ($${Math.round(income).toLocaleString()}) trails the Level ${jobLevel} ${jobRole || "peer"} median ($${Math.round(peerMedian).toLocaleString()}).` });
-      actions.push(`Review compensation toward the Level ${jobLevel} peer median ($${Math.round(peerMedian).toLocaleString()}/month) to retain skills.`);
+      riskReasons.push({ category: "Pay vs. Peers", severity: "High", title: `Underpaid vs. Peers (${Math.abs(incomeGapPct).toFixed(1)}% below median)`, detail: `$${Math.round(income).toLocaleString()}/mo trails the Level ${jobLevel} ${jobRole || "peer"} median ($${Math.round(peerMedian).toLocaleString()}).` });
+      actions.push(`Adjust pay closer to the Level ${jobLevel} peer median ($${Math.round(peerMedian).toLocaleString()}/mo).`);
     } else if (incomeGapPct >= 10) {
-      protectiveFactors.push({ category: "Salary vs. Skills", title: `Competitive Compensation (+${incomeGapPct.toFixed(1)}% above peer median)`, detail: `Monthly income ($${Math.round(income).toLocaleString()}) compares favorably against peer median ($${Math.round(peerMedian).toLocaleString()}).` });
+      protectiveFactors.push({ category: "Pay vs. Peers", title: `Competitive Pay (+${incomeGapPct.toFixed(1)}% above peers)`, detail: `$${Math.round(income).toLocaleString()}/mo sits cleanly ahead of the $${Math.round(peerMedian).toLocaleString()} peer median.` });
     }
 
     if (hike <= 12 && incomeGapPct < 0) {
-      riskReasons.push({ category: "Compensation Growth", severity: "Medium", title: `Modest Salary Hike (${Math.round(hike)}%)`, detail: "Below-median pay paired with a modest annual hike creates strong external-offer sensitivity." });
+      riskReasons.push({ category: "Pay Growth", severity: "Medium", title: `Small Annual Raise (${Math.round(hike)}%)`, detail: "Below-median pay paired with a modest raise makes outside offers hard to ignore." });
     }
     if (stock === 0) {
-      riskReasons.push({ category: "Retention Incentives", severity: "Medium", title: "Zero Stock Option Level (Level 0)", detail: "Lack of equity/long-term vesting incentives lowers switching cost for external recruiters." });
-      actions.push("Consider retention bonus or stock option grant tied to 12–24 month project milestones.");
+      riskReasons.push({ category: "Long-Term Upside", severity: "Medium", title: "No Stock Options (Level 0)", detail: "Without equity vesting over time, there is less financial reason to stay through a full cycle." });
+      actions.push("Add a 12-to-24-month retention bonus or equity grant.");
     } else if (stock >= 1) {
-      protectiveFactors.push({ category: "Retention Incentives", title: `Active Stock Options (Level ${stock})`, detail: "Equity participation strengthens medium-term retention." });
+      protectiveFactors.push({ category: "Long-Term Upside", title: `Active Stock Options (Level ${stock})`, detail: "Vesting equity gives a tangible reason to stick around longer." });
     }
 
     if (yearsCo <= 2) {
-      riskReasons.push({ category: "Early Tenure Window", severity: yearsCo <= 1 ? "High" : "Medium", title: `Critical 0–2 Year Tenure Window (${Math.round(yearsCo)} yrs at company)`, detail: "Employees within their first 1–2 years exhibit the highest exit velocity before projects mature." });
-      actions.push("Assign a dedicated mentor and conduct 90-day career path check-ins.");
+      riskReasons.push({ category: "Early Tenure", severity: yearsCo <= 1 ? "High" : "Medium", title: `0–2 Year Turnover Window (${Math.round(yearsCo)} yrs here)`, detail: "The first two years carry the highest exit rate before habits and trust settle in." });
+      actions.push("Pair with a mentor and set clear 90-day growth milestones.");
     } else if (yearsCo >= 6) {
-      protectiveFactors.push({ category: "Tenure Stability", title: `Established Company Tenure (${Math.round(yearsCo)} yrs)`, detail: "Longer organizational tenure strongly lowers immediate attrition probability." });
+      protectiveFactors.push({ category: "Tenure", title: `Established Tenure (${Math.round(yearsCo)} yrs)`, detail: "Longer time at the company generally goes hand-in-hand with lower exit risk." });
     }
 
     if (yearsPromo >= 4 && yearsCo >= 4) {
-      riskReasons.push({ category: "Career Progression", severity: "Medium", title: `Promotion Stagnation (${Math.round(yearsPromo)} yrs since last promotion)`, detail: "Extended time without role advancement can trigger departure despite tenure." });
-      actions.push("Define a clear promotion or skill-tier progression roadmap within the next review cycle.");
+      riskReasons.push({ category: "Growth Path", severity: "Medium", title: `${Math.round(yearsPromo)} Years Since Last Promotion`, detail: "Going years without role growth pushes experienced staff to look outside." });
+      actions.push("Map out a concrete next-level skill or promotion timeline.");
     }
     if (numCompanies >= 4) {
-      riskReasons.push({ category: "Career Mobility", severity: "Medium", title: `High Past Job Mobility (${numCompanies} prior companies)`, detail: "History of frequent employer changes indicates higher willingness to switch roles." });
+      riskReasons.push({ category: "Job History", severity: "Medium", title: `Frequent Past Moves (${numCompanies} companies)`, detail: "Switching teams often in the past usually signals comfort changing jobs again." });
     }
     if (yearsMgr === 0 && yearsCo >= 1) {
-      riskReasons.push({ category: "Management Stability", severity: "Low", title: "New Manager Transition (< 1 yr with current manager)", detail: "Recent manager changes can destabilize expectations during ongoing projects." });
+      riskReasons.push({ category: "Manager Change", severity: "Low", title: "New Manager (< 1 yr together)", detail: "Recent manager shifts can create uncertainty around expectations." });
     }
-    if (age <= 26 && marital === "Single") {
-      riskReasons.push({ category: "Demographic Mobility", severity: "Low", title: `Early-Career Mobility Profile (Age ${age}, Single)`, detail: "Younger single professionals statistically explore external opportunities more readily." });
+    if (age <= 26 && marital == "Single") {
+      riskReasons.push({ category: "Mobility", severity: "Low", title: `High Career Mobility (Age ${age}, Single)`, detail: "Early-career single professionals tend to switch roles faster when better pay appears." });
     }
 
     if (!riskReasons.length) {
-      riskReasons.push({ category: "Overall Profile", severity: "Low", title: "No Major Risk Red Flags Detected", detail: "Compensation, satisfaction, commute, and tenure indicators align well with retained employees." });
+      riskReasons.push({ category: "Overall Check", severity: "Low", title: "Low Turnover Signals", detail: "Pay, hours, commute, and satisfaction sit in a healthy range right now." });
     }
     if (!actions.length) {
-      actions.push("Maintain current compensation competitiveness and periodic career growth check-ins.");
+      actions.push("Keep pay aligned with peers and check in regularly on career goals.");
     }
 
     const retentionPct = Number(((1 - attritionProb) * 100).toFixed(2));
@@ -1020,12 +1093,17 @@
       aligned[f] = val !== null && val !== undefined && val !== "" ? val : defaults[f];
     }
     const X = transformRows([aligned], mp.encoder);
-    const p = Math.max(0.01, Math.min(0.99, predictLinear(X, mp.weights, mp.intercept, true)[0]));
-    return p;
+    const lrProb = predictLinear(X, mp.weights, mp.intercept, true)[0];
+    const bestProb = mp.bestPredictFn ? mp.bestPredictFn(X)[0] : lrProb;
+    const blended = 0.55 * bestProb + 0.45 * lrProb;
+    return Math.max(0.01, Math.min(0.99, blended));
   }
 
-  function processUploadedRows(rawRows, filename) {
+  async function processUploadedRows(rawRows, filename, onProgress) {
     if (!rawRows || !rawRows.length) throw new Error("The uploaded sheet contains 0 rows.");
+    if (onProgress) onProgress({ stage: 1, progress: 15, label: `Parsed ${rawRows.length.toLocaleString()} employee rows` });
+    await yieldToPaint();
+
     const cols = Object.keys(rawRows[0]);
     const fallbackDefaults = BASELINE.overview.benchmarks.defaults;
     const missingCols = ALL_FEATURES.filter((f) => !cols.includes(f));
@@ -1046,11 +1124,14 @@
     const noC = labeledRows.length - yesC;
     const hasValidTarget = "Attrition" in rawRows[0] && labeledRows.length >= 20 && yesC >= 2 && noC >= 2;
 
+    if (onProgress) onProgress({ stage: 2, progress: 28, label: "Computing Data Info & EDA insights..." });
+    await yieldToPaint();
+
     let retrained = false;
     let retrainNote = "";
 
     if (hasValidTarget) {
-      const trained = trainAll13ClientModels(labeledRows);
+      const trained = await trainAll13ClientModels(labeledRows, onProgress);
       const benchmarks = computeBenchmarks(cleanedRows, fallbackDefaults);
       const dataInfo = computeDataInfo(cleanedRows, cols);
       const eda = computeEdaPayload(cleanedRows);
@@ -1072,7 +1153,7 @@
         modelParams: trained.modelParams,
       };
       retrained = true;
-      retrainNote = `Retrained all 13 models in-browser, EDA, and benchmarks live on '${filename}' (Winning model: ${trained.bestModelName}).`;
+      retrainNote = `Trained 13 models on "${filename}" (${trained.bestModelName} led with ${trained.metricsData.models[0].roc_auc.toFixed(4)} ROC-AUC).`;
     } else {
       const benchmarks = computeBenchmarks(cleanedRows, fallbackDefaults);
       const edaRows = cleanedRows.map((r) => ({ ...r, Attrition: scoreRecord(r) >= 0.5 ? "Yes" : "No" }));
@@ -1094,8 +1175,11 @@
           benchmarks,
         },
       };
-      retrainNote = `No valid 'Attrition' column found — scored all ${cleanedRows.length} employees using ${ACTIVE_STATE.overview.best_model_name} and updated Data Info, Predicted EDA & Top 10.`;
+      retrainNote = `No Attrition column found — scored ${cleanedRows.length.toLocaleString()} employees using ${ACTIVE_STATE.overview.best_model_name} and updated EDA.`;
     }
+
+    if (onProgress) onProgress({ stage: 4, progress: 94, label: "Ranking Top 10 flight risks..." });
+    await yieldToPaint();
 
     const defaults = ACTIVE_STATE.overview.benchmarks.defaults;
     const scored = cleanedRows.map((rec, idx) => {
@@ -1130,6 +1214,8 @@
     const modRiskCount = scored.filter((s) => s.risk_tier === "Moderate Risk").length;
     const avgRetention = Number((scored.reduce((a, s) => a + s.retention_pct, 0) / Math.max(1, scored.length)).toFixed(2));
 
+    if (onProgress) onProgress({ stage: 4, progress: 100, label: "Done!" });
+
     return {
       filename,
       retrained,
@@ -1152,28 +1238,36 @@
   async function ensureBaselineLoaded() {
     if (BASELINE) return;
     const res = await fetch("static_data/baseline.json");
-    if (!res.ok) throw new Error("Failed to load static baseline dataset.");
+    if (!res.ok) throw new Error("Failed to load baseline dataset.");
     BASELINE = await res.json();
     resetBaselineState();
   }
 
   function resetBaselineState() {
+    const mp = BASELINE.modelParams;
     ACTIVE_STATE = {
       datasetName: BASELINE.overview.dataset_name,
       retrained: false,
       rows: BASELINE.rows,
       columns: Object.keys(BASELINE.rows[0] || {}),
       overview: JSON.parse(JSON.stringify(BASELINE.overview)),
-      modelParams: BASELINE.modelParams,
+      modelParams: {
+        encoder: mp.encoder,
+        weights: mp.weights,
+        intercept: mp.intercept,
+        bestPredictFn: buildBestPredictorFromSerialized(mp.bestModel),
+      },
     };
   }
 
-  function parseArrayBuffer(buf, filename) {
+  async function parseArrayBuffer(buf, filename, onProgress) {
     if (!window.XLSX) throw new Error("Spreadsheet parser (SheetJS) not loaded.");
+    if (onProgress) onProgress({ stage: 1, progress: 8, label: `Reading "${filename}"...` });
+    await yieldToPaint();
     const wb = window.XLSX.read(buf, { type: "array" });
     const firstSheet = wb.Sheets[wb.SheetNames[0]];
     const rows = window.XLSX.utils.sheet_to_json(firstSheet, { defval: "" });
-    return processUploadedRows(rows, filename);
+    return await processUploadedRows(rows, filename, onProgress);
   }
 
   window.TalentGuardClient = {
@@ -1213,19 +1307,20 @@
       await ensureBaselineLoaded();
       const prob = scoreRecord(attributes);
       const analysis = analyzeReasons(attributes, ACTIVE_STATE.overview.benchmarks, prob);
-      return { ...analysis, model_used: `${ACTIVE_STATE.overview.best_model_name} (In-Browser)` };
+      return { ...analysis, model_used: ACTIVE_STATE.overview.best_model_name };
     },
-    async analyzeSampleExcel() {
+    async analyzeSampleExcel(onProgress) {
       await ensureBaselineLoaded();
+      if (onProgress) onProgress({ stage: 1, progress: 5, label: "Fetching sample_employees.xlsx..." });
       const res = await fetch("data/sample_employees.xlsx");
       if (!res.ok) throw new Error("Could not fetch bundled sample_employees.xlsx");
       const buf = await res.arrayBuffer();
-      return parseArrayBuffer(buf, "sample_employees.xlsx");
+      return await parseArrayBuffer(buf, "sample_employees.xlsx", onProgress);
     },
-    async uploadExcel(file) {
+    async uploadExcel(file, onProgress) {
       await ensureBaselineLoaded();
       const buf = await file.arrayBuffer();
-      return parseArrayBuffer(buf, file.name || "uploaded.xlsx");
+      return await parseArrayBuffer(buf, file.name || "uploaded.xlsx", onProgress);
     },
   };
 })();

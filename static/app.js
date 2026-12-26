@@ -1,9 +1,10 @@
-/* TalentGuard AI Frontend Controller */
+/* TalentGuard Frontend Controller */
 
 let OVERVIEW = null;
 let UPLOADED_RESULT = null;
 let DF_PAGE = 1;
 let PREDICT_DEBOUNCE = null;
+let LOADER_TIMER = null;
 let USE_STATIC_ENGINE =
   window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
@@ -94,18 +95,70 @@ async function init() {
   await runIndividualPrediction();
 }
 
+/* ==================== ANIMATED TRAINING LOADER ==================== */
+function showTrainingLoader(filename) {
+  clearInterval(LOADER_TIMER);
+  const loader = document.getElementById("trainingLoader");
+  const alertEl = document.getElementById("uploadAlert");
+  alertEl.classList.add("hidden");
+  loader.classList.remove("hidden");
+  document.getElementById("loaderTitle").textContent = `Analyzing "${filename}"`;
+  updateTrainingProgress({ stage: 1, progress: 8, label: "Opening spreadsheet and verifying columns..." });
+
+  // Smooth simulated steps when server API handles heavy training asynchronously
+  if (!USE_STATIC_ENGINE) {
+    const simulated = [
+      { stage: 1, progress: 22, label: "Validating employee columns and normalizing labels..." },
+      { stage: 2, progress: 40, label: "Recomputing Data Info & interactive EDA charts..." },
+      { stage: 3, progress: 58, label: "Training Logistic Regression, Random Forest & XGBoost..." },
+      { stage: 3, progress: 74, label: "Benchmarking SVC, Extra Trees, GBDT, Ridge & KNN..." },
+      { stage: 4, progress: 88, label: "Ranking Top 10 flight risks & generating reasons..." },
+    ];
+    let stepIdx = 0;
+    LOADER_TIMER = setInterval(() => {
+      if (stepIdx < simulated.length) {
+        updateTrainingProgress(simulated[stepIdx]);
+        stepIdx++;
+      }
+    }, 650);
+  }
+}
+
+function updateTrainingProgress({ stage = 1, progress = 15, label = "Working..." }) {
+  document.getElementById("loaderPct").textContent = `${progress}%`;
+  document.getElementById("loaderProgressBar").style.width = `${progress}%`;
+  document.getElementById("loaderStatus").textContent = label;
+  document.querySelectorAll("#trainingLoader .loader-stage").forEach((el) => {
+    const st = Number(el.dataset.stage);
+    el.classList.toggle("done", st < stage);
+    el.classList.toggle("active", st === stage);
+  });
+}
+
+function hideTrainingLoader(success = true) {
+  clearInterval(LOADER_TIMER);
+  const loader = document.getElementById("trainingLoader");
+  if (success) {
+    updateTrainingProgress({ stage: 5, progress: 100, label: "All models, charts & Top 10 rankings updated!" });
+    setTimeout(() => loader.classList.add("hidden"), 420);
+  } else {
+    loader.classList.add("hidden");
+  }
+}
+
+/* ==================== RENDER OVERVIEW & KPIs ==================== */
 function renderAllFromOverview(uploadMeta = null) {
   renderKPIs(uploadMeta);
   renderDataInfo(OVERVIEW.data_info);
   renderModelsTable(OVERVIEW.models_report);
-  renderAllEDACharts(OVERVIEW.eda);
+  renderAllEDACharts(OVERVIEW.eda, OVERVIEW.data_info);
 }
 
 function renderKPIs(uploadMeta = null) {
   const info = OVERVIEW.data_info;
   const best = OVERVIEW.models_report.models[0];
   document.getElementById("kpiTotalRows").textContent = `${info.rows.toLocaleString()} Employees`;
-  document.getElementById("kpiColsCount").textContent = `${info.columns} columns (${info.numeric_columns} numeric, ${info.categorical_columns} cat)`;
+  document.getElementById("kpiColsCount").textContent = `${info.columns} attributes`;
 
   if (info.has_attrition_col) {
     document.getElementById("kpiAttrLabel").textContent = "Dataset Attrition Rate";
@@ -118,21 +171,21 @@ function renderKPIs(uploadMeta = null) {
     const rate = info.rows ? ((yesP / info.rows) * 100).toFixed(2) : "0.00";
     document.getElementById("kpiAttrLabel").textContent = "Predicted Attrition Rate";
     document.getElementById("kpiAttrRate").textContent = `${rate}%`;
-    document.getElementById("kpiAttrSplit").textContent = `${yesP} High-Risk vs ${noP} Retained (Predicted)`;
+    document.getElementById("kpiAttrSplit").textContent = `${yesP} High-Risk vs ${noP} Retained`;
   }
 
   document.getElementById("kpiBestModel").textContent = best.model;
-  document.getElementById("kpiBestAuc").textContent = `ROC-AUC: ${best.roc_auc.toFixed(4)} | F1: ${best.f1_score.toFixed(4)}`;
+  document.getElementById("kpiBestAuc").textContent = `ROC-AUC ${best.roc_auc.toFixed(4)} | F1 ${best.f1_score.toFixed(4)}`;
 
   if (uploadMeta) {
     document.getElementById("kpiUploadCount").textContent = uploadMeta.filename;
     document.getElementById("kpiUploadSub").textContent = uploadMeta.retrained
-      ? `Retrained all 13 models • Avg Retention ${uploadMeta.avg_retention_pct}%`
-      : `Predicted EDA & Top 10 • Avg Retention ${uploadMeta.avg_retention_pct}%`;
+      ? `Retrained all 13 models | Avg Retention ${uploadMeta.avg_retention_pct}%`
+      : `Scored sheet | Avg Retention ${uploadMeta.avg_retention_pct}%`;
     document.getElementById("activeDatasetBadge").textContent = `${uploadMeta.filename} (${info.rows.toLocaleString()} rows)`;
   } else {
     document.getElementById("kpiUploadCount").textContent = `Baseline (${info.rows.toLocaleString()})`;
-    document.getElementById("kpiUploadSub").textContent = "Upload Excel to retrain & update all";
+    document.getElementById("kpiUploadSub").textContent = "Upload a sheet to retrain & refresh";
     document.getElementById("activeDatasetBadge").textContent = `Company Baseline Dataset (${info.rows.toLocaleString()} rows)`;
   }
 }
@@ -159,6 +212,7 @@ function renderDataInfo(info) {
     .join("");
 }
 
+/* ==================== DATAFRAME EXPLORER ==================== */
 function setupDataFrameControls() {
   document.getElementById("dfSearch").addEventListener("input", () => {
     DF_PAGE = 1;
@@ -205,10 +259,17 @@ function renderTableFrame(columns, rows, pageText) {
   document.getElementById("dfPageInfo").textContent = pageText;
 }
 
+/* ==================== UPLOAD & SAMPLE ACTIONS ==================== */
 function setupUploadEvents() {
   const dropZone = document.getElementById("dropZone");
   const fileInput = document.getElementById("excelInput");
-  document.getElementById("btnBrowse").addEventListener("click", () => fileInput.click());
+  const browseBtn = document.getElementById("btnBrowse");
+
+  browseBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    fileInput.click();
+  });
+  dropZone.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", (e) => {
     if (e.target.files[0]) uploadExcelFile(e.target.files[0]);
   });
@@ -230,20 +291,21 @@ function setupUploadEvents() {
   });
 
   document.getElementById("btnRunSample").addEventListener("click", async () => {
+    showTrainingLoader("sample_employees.xlsx");
     const alertEl = document.getElementById("uploadAlert");
-    alertEl.className = "alert info";
-    alertEl.textContent = "Loading sample_employees.xlsx — retraining 13 models, recomputing EDA, and scoring Top 10...";
     try {
       let data;
       if (USE_STATIC_ENGINE && window.TalentGuardClient) {
-        data = await window.TalentGuardClient.analyzeSampleExcel();
+        data = await window.TalentGuardClient.analyzeSampleExcel(updateTrainingProgress);
       } else {
         const res = await fetch("/api/analyze-sample-excel", { method: "POST" });
         data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Sample analysis failed");
       }
-      handleUploadSuccess(data);
+      hideTrainingLoader(true);
+      await handleUploadSuccess(data);
     } catch (err) {
+      hideTrainingLoader(false);
       alertEl.className = "alert error";
       alertEl.textContent = err.message || "Sample analysis failed";
     }
@@ -262,7 +324,7 @@ function setupUploadEvents() {
     document.getElementById("btnResetBaseline").classList.add("hidden");
     document.getElementById("dfAttritionFilter").disabled = false;
     document.getElementById("employeePresetSelect").innerHTML =
-      '<option value="">— Upload or scan Sample Excel in Tab 1 to populate employees —</option>';
+      '<option value="">— Upload or run Sample Excel in Tab 1 to load employees —</option>';
     renderAllFromOverview(null);
     buildTab2Form();
     await loadActiveDataFrame();
@@ -271,14 +333,12 @@ function setupUploadEvents() {
 }
 
 async function uploadExcelFile(file) {
+  showTrainingLoader(file.name);
   const alertEl = document.getElementById("uploadAlert");
-  alertEl.className = "alert info";
-  alertEl.textContent = `Processing "${file.name}" — updating Data Info, EDA, 13 Models & Top 10 predictions...`;
-
   try {
     let data;
     if (USE_STATIC_ENGINE && window.TalentGuardClient) {
-      data = await window.TalentGuardClient.uploadExcel(file);
+      data = await window.TalentGuardClient.uploadExcel(file, updateTrainingProgress);
     } else {
       const fd = new FormData();
       fd.append("file", file);
@@ -286,8 +346,10 @@ async function uploadExcelFile(file) {
       data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Upload failed");
     }
-    handleUploadSuccess(data);
+    hideTrainingLoader(true);
+    await handleUploadSuccess(data);
   } catch (err) {
+    hideTrainingLoader(false);
     alertEl.className = "alert error";
     alertEl.textContent = err.message;
   }
@@ -296,7 +358,6 @@ async function uploadExcelFile(file) {
 async function handleUploadSuccess(data) {
   UPLOADED_RESULT = data;
 
-  // Update active OVERVIEW dynamically with uploaded dataset's Data Info, EDA, 13 Models, and Benchmarks
   OVERVIEW.data_info = data.data_info;
   OVERVIEW.eda = data.eda;
   OVERVIEW.models_report = data.models_report;
@@ -306,7 +367,7 @@ async function handleUploadSuccess(data) {
   const alertEl = document.getElementById("uploadAlert");
   const missingNote =
     data.missing_columns_filled.length > 0
-      ? ` (${data.missing_columns_filled.length} missing column(s) auto-filled with medians/modes)`
+      ? ` (${data.missing_columns_filled.length} missing column(s) filled with medians/modes)`
       : "";
   alertEl.className = "alert info";
   alertEl.textContent = `${data.retrain_note}${missingNote}`;
@@ -317,14 +378,11 @@ async function handleUploadSuccess(data) {
     document.getElementById("dfAttritionFilter").value = "All";
   }
 
-  // Re-render KPIs, Data Info, all EDA charts, and all 13 Models table & charts
   renderAllFromOverview(data);
 
-  // Reload paginated DataFrame from active uploaded dataset
   DF_PAGE = 1;
   await loadActiveDataFrame();
 
-  // Render Top 10 summary & table
   document.getElementById("summaryScanned").textContent = `${data.total_employees} Employees Scanned`;
   document.getElementById("summaryHighRisk").textContent = `${data.high_risk_count} High Risk`;
   document.getElementById("summaryModRisk").textContent = `${data.moderate_risk_count} Moderate Risk`;
@@ -337,7 +395,7 @@ async function handleUploadSuccess(data) {
       const badgeClass =
         emp.risk_tier === "High Risk" ? "badge-high" : emp.risk_tier === "Moderate Risk" ? "badge-mod" : "badge-low";
       return `
-      <tr>
+      <tr data-emp-rank="${emp.rank}" data-emp-num="${emp.employee_number}">
         <td><strong>#${emp.rank}</strong></td>
         <td><strong>${emp.employee_number}</strong></td>
         <td>${emp.department}</td>
@@ -354,6 +412,16 @@ async function handleUploadSuccess(data) {
     })
     .join("");
 
+  const top10HoverEl = document.getElementById("top10HoverInsight");
+  tbody.querySelectorAll("tr").forEach((tr, idx) => {
+    const emp = data.top_10[idx];
+    tr.addEventListener("mouseenter", () => {
+      top10HoverEl.classList.add("active-hover");
+      top10HoverEl.innerHTML = `<span class="insight-tag">#${emp.rank} Emp ${emp.employee_number}</span>
+        <span><strong>${emp.job_role}</strong> (${emp.department}) earns $${emp.monthly_income.toLocaleString()}/mo, commutes ${emp.distance_from_home} km, OverTime: <strong>${emp.over_time}</strong> &rarr; <strong>${emp.attrition_risk_pct}% leave risk</strong> driven by ${emp.top_reasons.join(", ")}.</span>`;
+    });
+  });
+
   tbody.querySelectorAll(".inspect-emp-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       loadEmployeeIntoTab2(btn.dataset.emp);
@@ -361,7 +429,6 @@ async function handleUploadSuccess(data) {
     });
   });
 
-  // Update Tab 2 form options, employee preset list, and re-run prediction with newly trained model
   buildTab2Form();
   const sel = document.getElementById("employeePresetSelect");
   sel.innerHTML =
@@ -384,6 +451,29 @@ function loadEmployeeIntoTab2(empNum) {
   runIndividualPrediction();
 }
 
+/* ==================== CURSOR INFERENCE HELPER ==================== */
+function setCursorBox(boxId, tagText, message, active = true) {
+  const box = document.getElementById(boxId);
+  if (!box) return;
+  box.classList.toggle("has-hover", active);
+  box.innerHTML = `<span class="cursor-pill">${tagText}</span><span>${message}</span>`;
+}
+
+function attachHoverInference(plotId, boxId, defaultMsg, resolver) {
+  const el = document.getElementById(plotId);
+  if (!el) return;
+  if (typeof el.removeAllListeners === "function") {
+    el.removeAllListeners("plotly_hover");
+  }
+  el.on("plotly_hover", (ev) => {
+    if (!ev || !ev.points || !ev.points.length) return;
+    const msg = resolver(ev.points[0]);
+    if (msg) setCursorBox(boxId, "Insight", msg, true);
+  });
+  setCursorBox(boxId, "Cursor", defaultMsg, false);
+}
+
+/* ==================== 13 MODELS TABLE & CHARTS ==================== */
 function renderModelsTable(report) {
   document.getElementById("splitSummary").textContent = `${report.train_size} train / ${report.test_size} test`;
   const tbody = document.getElementById("modelsTbody");
@@ -408,7 +498,21 @@ function renderModelsTable(report) {
     })
     .join("");
 
-  const layoutBase = { margin: { t: 45, b: 95, l: 55, r: 20 }, font: { family: "Inter, sans-serif", size: 11 } };
+  const modelHoverEl = document.getElementById("modelsHoverInsight");
+  tbody.querySelectorAll("tr").forEach((tr, idx) => {
+    const m = report.models[idx];
+    tr.addEventListener("mouseenter", () => {
+      modelHoverEl.classList.add("active-hover");
+      const catchNote =
+        m.recall >= 0.6
+          ? `catches ${(m.recall * 100).toFixed(1)}% of actual leavers (high recall)`
+          : `is conservative on alerts (${(m.precision * 100).toFixed(1)}% precision, ${(m.specificity * 100).toFixed(1)}% specificity)`;
+      modelHoverEl.innerHTML = `<span class="insight-tag">Rank #${idx + 1}</span>
+        <span><strong>${m.model}</strong> ranks #${idx + 1} with <strong>${m.roc_auc.toFixed(4)} ROC-AUC</strong> (${(m.accuracy * 100).toFixed(2)}% accuracy, ${m.rmse.toFixed(4)} RMSE) — it ${catchNote}.</span>`;
+    });
+  });
+
+  const layoutBase = { margin: { t: 42, b: 95, l: 52, r: 16 }, font: { family: "Inter, sans-serif", size: 11 } };
 
   Plotly.newPlot(
     "chartModelBars",
@@ -419,6 +523,7 @@ function renderModelsTable(report) {
         name: "ROC-AUC",
         type: "bar",
         marker: { color: "#2563eb" },
+        hovertemplate: "<b>%{x}</b><br>ROC-AUC: %{y:.4f}<extra></extra>",
       },
       {
         x: report.models.map((m) => m.model),
@@ -426,17 +531,30 @@ function renderModelsTable(report) {
         name: "F1 Score",
         type: "bar",
         marker: { color: "#059669" },
+        hovertemplate: "<b>%{x}</b><br>F1 Score: %{y:.4f}<extra></extra>",
       },
     ],
     {
       ...layoutBase,
-      title: "Model Comparison: ROC-AUC vs F1 Score (All 13 Models)",
+      title: "ROC-AUC vs F1 Score (All 13 Models)",
       barmode: "group",
-      xaxis: { tickangle: -32 },
+      xaxis: { tickangle: -32, automargin: true },
       yaxis: { range: [0, 1.05] },
       legend: { orientation: "h", y: 1.12 },
     },
-    { responsive: true }
+    { responsive: true, displayModeBar: false }
+  );
+
+  attachHoverInference(
+    "chartModelBars",
+    "hoverModelBars",
+    "Hover any model bar to compare ranking, ROC-AUC, and F1 score.",
+    (pt) => {
+      const idx = pt.pointIndex;
+      const m = report.models[idx];
+      if (!m) return null;
+      return `<strong>#${idx + 1} ${m.model}</strong> (${m.type}): ROC-AUC is <strong>${m.roc_auc.toFixed(4)}</strong>, F1 is <strong>${m.f1_score.toFixed(4)}</strong>, catching ${(m.recall * 100).toFixed(1)}% of leavers cleanly.`;
+    }
   );
 
   const topRoc = report.models.slice(0, 6).map((m) => ({
@@ -444,58 +562,260 @@ function renderModelsTable(report) {
     y: m.roc_curve.tpr,
     mode: "lines",
     name: `${m.model} (${m.roc_auc.toFixed(3)})`,
+    hovertemplate: `<b>${m.model}</b><br>FPR: %{x:.2f} | TPR: %{y:.2f}<extra></extra>`,
   }));
   topRoc.push({
     x: [0, 1],
     y: [0, 1],
     mode: "lines",
-    name: "Random Baseline",
+    name: "Random Guess",
     line: { dash: "dash", color: "#94a3b8" },
   });
   Plotly.newPlot(
     "chartRocCurves",
     topRoc,
     {
-      margin: { t: 45, b: 50, l: 55, r: 20 },
+      margin: { t: 42, b: 50, l: 55, r: 16 },
       title: "ROC Curves (Top 6 Models)",
       xaxis: { title: "False Positive Rate" },
       yaxis: { title: "True Positive Rate" },
       font: { family: "Inter, sans-serif", size: 11 },
       legend: { font: { size: 10 }, x: 0.42, y: 0.08 },
     },
-    { responsive: true }
+    { responsive: true, displayModeBar: false }
+  );
+
+  attachHoverInference(
+    "chartRocCurves",
+    "hoverRocCurves",
+    "Point anywhere on a curve to check its true-positive vs false-alarm trade-off.",
+    (pt) => `<strong>${pt.data.name}</strong>: at ${(pt.x * 100).toFixed(0)}% false alarms, this model flags <strong>${(pt.y * 100).toFixed(0)}%</strong> of real leavers.`
   );
 }
 
-function renderAllEDACharts(eda) {
+/* ==================== DYNAMIC EDA STORYTELLER & CHARTS ==================== */
+function _topRate(stats) {
+  if (!stats || !stats.labels || !stats.labels.length) return null;
+  let maxI = 0;
+  let minI = 0;
+  for (let i = 1; i < stats.labels.length; i++) {
+    if (stats.attrition_rate[i] > stats.attrition_rate[maxI]) maxI = i;
+    if (stats.attrition_rate[i] < stats.attrition_rate[minI]) minI = i;
+  }
+  return {
+    topLabel: stats.labels[maxI],
+    topRate: stats.attrition_rate[maxI],
+    topCount: stats.attrited[maxI],
+    topTotal: stats.total[maxI],
+    lowLabel: stats.labels[minI],
+    lowRate: stats.attrition_rate[minI],
+  };
+}
+
+function renderEdaSpotlightsAndStories(eda, info) {
   const db = eda.database_overview;
   const e8 = eda.essential_8;
-  const cfg = { responsive: true };
-  const font = { family: "Inter, sans-serif", size: 11 };
+  const split = db.attrition_split;
+  const yesN = split["Attrited (Yes)"] || 0;
+  const noN = split["Retained (No)"] || 0;
+  const totalN = yesN + noN || info.rows || 1;
+  const overallRate = Number(((yesN / totalN) * 100).toFixed(2));
 
+  // Overtime stats
+  const otYesIdx = e8.overtime.labels.findIndex((l) => l.toLowerCase() === "yes");
+  const otNoIdx = e8.overtime.labels.findIndex((l) => l.toLowerCase() === "no");
+  const otYesRate = otYesIdx >= 0 ? e8.overtime.attrition_rate[otYesIdx] : 0;
+  const otNoRate = otNoIdx >= 0 ? e8.overtime.attrition_rate[otNoIdx] : 0;
+  const otMult = otNoRate > 0 ? (otYesRate / otNoRate).toFixed(1) : "—";
+
+  const deptTop = _topRate(db.department_breakdown);
+  const tenureTop = _topRate(e8.years_at_company);
+  const jobSatTop = _topRate(e8.job_satisfaction);
+  const envSatTop = _topRate(e8.environment_satisfaction);
+  const wlbTop = _topRate(e8.work_life_balance);
+  const ageTop = _topRate(e8.age_distribution);
+
+  // Commute peak role gap
+  const dRoles = e8.distance_by_role_attrition;
+  let bigGapRole = "—";
+  let bigGapKm = 0;
+  for (let i = 0; i < (dRoles.roles || []).length; i++) {
+    const gap = dRoles.yes_avg_distance[i] - dRoles.no_avg_distance[i];
+    if (gap > bigGapKm) {
+      bigGapKm = gap;
+      bigGapRole = dRoles.roles[i];
+    }
+  }
+
+  // Pay vs Edu max gap
+  const eduInc = e8.income_by_education_attrition;
+  let payGapLvl = "—";
+  let payGapUsd = 0;
+  for (let i = 0; i < (eduInc.education_levels || []).length; i++) {
+    const gap = eduInc.no_avg_income[i] - eduInc.yes_avg_income[i];
+    if (gap > payGapUsd) {
+      payGapUsd = gap;
+      payGapLvl = eduInc.education_levels[i];
+    }
+  }
+
+  // 4 Top Spotlight Cards
+  document.getElementById("edaSpotlightGrid").innerHTML = `
+    <div class="spotlight-card spot-danger">
+      <span class="spotlight-label">Overtime Shock</span>
+      <strong class="spotlight-value">${otYesRate}% vs ${otNoRate}%</strong>
+      <p class="spotlight-note">Staff working overtime leave at <strong>${otMult}x</strong> the rate of regular-hour staff.</p>
+    </div>
+    <div class="spotlight-card spot-warn">
+      <span class="spotlight-label">Peak Turnover Dept</span>
+      <strong class="spotlight-value">${deptTop ? deptTop.topLabel : "—"}</strong>
+      <p class="spotlight-note">${deptTop ? `${deptTop.topRate}% leave rate (${deptTop.topCount} of ${deptTop.topTotal} staff).` : "No department data"}</p>
+    </div>
+    <div class="spotlight-card">
+      <span class="spotlight-label">Riskiest Tenure Band</span>
+      <strong class="spotlight-value">${tenureTop ? tenureTop.topLabel : "—"}</strong>
+      <p class="spotlight-note">${tenureTop ? `${tenureTop.topRate}% attrition vs ${tenureTop.lowRate}% in ${tenureTop.lowLabel}.` : "—"}</p>
+    </div>
+    <div class="spotlight-card spot-cyan">
+      <span class="spotlight-label">Pay &amp; Commute Gap</span>
+      <strong class="spotlight-value">$${Math.round(payGapUsd).toLocaleString()} / +${bigGapKm.toFixed(1)} km</strong>
+      <p class="spotlight-note">Leavers in ${payGapLvl} earn less, and ${bigGapRole} leavers commute farther.</p>
+    </div>
+  `;
+
+  // Per-chart Story Takeaways (update dynamically on every dataset upload!)
+  document.getElementById("storyDbAttrition").textContent =
+    `${yesN.toLocaleString()} of ${totalN.toLocaleString()} people (${overallRate}%) left—keeping a clear holdout signal above ${noN.toLocaleString()} stayers.`;
+
+  if (deptTop) {
+    document.getElementById("storyDbDept").textContent =
+      `${deptTop.topLabel} leads attrition at ${deptTop.topRate}%, while ${deptTop.lowLabel} stays lowest at ${deptTop.lowRate}%.`;
+  }
+
+  const corrs = db.correlations_with_attrition;
+  if (corrs.features.length) {
+    const posFeat = corrs.features[corrs.features.length - 1];
+    const posVal = corrs.values[corrs.values.length - 1];
+    const negFeat = corrs.features[0];
+    const negVal = corrs.values[0];
+    document.getElementById("storyDbCorr").textContent =
+      `${negFeat} (${negVal}) protects retention most strongly, while ${posFeat} (+${posVal}) pulls risk upward.`;
+  }
+
+  if (dRoles.roles.length) {
+    document.getElementById("storyEss1").textContent =
+      `${dRoles.roles[0]} leavers travel the farthest avg commute (${dRoles.yes_avg_distance[0]} km vs ${dRoles.no_avg_distance[0]} km for stayers).`;
+  }
+
+  if (eduInc.education_levels.length) {
+    document.getElementById("storyEss2").textContent =
+      payGapUsd > 0
+        ? `Largest pay gap sits in "${payGapLvl}", where leavers earned $${Math.round(payGapUsd).toLocaleString()}/mo less than stayers.`
+        : `Across education tiers, pay aligns fairly evenly between leavers and stayers in this sheet.`;
+  }
+
+  document.getElementById("storyEss3").textContent =
+    `Overtime = Yes triggers ${otYesRate}% attrition vs ${otNoRate}% without overtime (${otMult}x risk).`;
+
+  if (jobSatTop) {
+    document.getElementById("storyEss4").textContent =
+      `"${jobSatTop.topLabel}" shows the highest exit rate (${jobSatTop.topRate}%), vs ${jobSatTop.lowRate}% for "${jobSatTop.lowLabel}".`;
+  }
+  if (envSatTop) {
+    document.getElementById("storyEss5").textContent =
+      `Workplace friction spikes exits to ${envSatTop.topRate}% in "${envSatTop.topLabel}" vs ${envSatTop.lowRate}% in "${envSatTop.lowLabel}".`;
+  }
+  if (wlbTop) {
+    document.getElementById("storyEss6").textContent =
+      `Employees reporting "${wlbTop.topLabel}" leave at ${wlbTop.topRate}% compared to ${wlbTop.lowRate}% in "${wlbTop.lowLabel}".`;
+  }
+  if (tenureTop) {
+    document.getElementById("storyEss7").textContent =
+      `Early tenure hurts most: "${tenureTop.topLabel}" turns over at ${tenureTop.topRate}% (${tenureTop.topCount} exits).`;
+  }
+  if (ageTop) {
+    document.getElementById("storyEss8").textContent =
+      `Ages ${ageTop.topLabel} lead turnover at ${ageTop.topRate}%, cooling down to ${ageTop.lowRate}% in ${ageTop.lowLabel}.`;
+  }
+
+  return overallRate;
+}
+
+function renderAllEDACharts(eda, info) {
+  const db = eda.database_overview;
+  const e8 = eda.essential_8;
+  const cfg = { responsive: true, displayModeBar: false };
+  const font = { family: "Inter, sans-serif", size: 11 };
+  const overallRate = renderEdaSpotlightsAndStories(eda, info);
+
+  const splitLabels = Object.keys(db.attrition_split);
+  const splitVals = Object.values(db.attrition_split);
+  const splitTotal = splitVals.reduce((a, b) => a + b, 0) || 1;
   Plotly.newPlot(
     "chartDbAttrition",
     [
       {
-        labels: Object.keys(db.attrition_split),
-        values: Object.values(db.attrition_split),
+        labels: splitLabels,
+        values: splitVals,
         type: "pie",
-        hole: 0.55,
+        hole: 0.56,
         marker: { colors: ["#059669", "#dc2626"] },
+        hovertemplate: "<b>%{label}</b><br>Count: %{value:,} (%{percent})<extra></extra>",
       },
     ],
-    { title: "Database Attrition Split", margin: { t: 45, b: 20, l: 20, r: 20 }, font },
+    { title: "Attrition Split", margin: { t: 40, b: 18, l: 16, r: 16 }, font },
     cfg
   );
+  attachHoverInference(
+    "chartDbAttrition",
+    "hoverDbAttrition",
+    "Point at Retained or Attrited slices to compare shares.",
+    (pt) => {
+      const share = ((pt.v / splitTotal) * 100).toFixed(1);
+      return `<strong>${pt.label}</strong>: ${pt.v.toLocaleString()} employees (<strong>${share}%</strong> of the ${splitTotal.toLocaleString()}-person workforce).`;
+    }
+  );
 
+  const dept = db.department_breakdown;
   Plotly.newPlot(
     "chartDbDept",
     [
-      { x: db.department_breakdown.labels, y: db.department_breakdown.retained, name: "Retained", type: "bar", marker: { color: "#10b981" } },
-      { x: db.department_breakdown.labels, y: db.department_breakdown.attrited, name: "Attrited", type: "bar", marker: { color: "#ef4444" } },
+      {
+        x: dept.labels,
+        y: dept.retained,
+        name: "Retained",
+        type: "bar",
+        marker: { color: "#10b981" },
+        hovertemplate: "<b>%{x}</b><br>Retained: %{y:,}<extra></extra>",
+      },
+      {
+        x: dept.labels,
+        y: dept.attrited,
+        name: "Attrited",
+        type: "bar",
+        marker: { color: "#ef4444" },
+        hovertemplate: "<b>%{x}</b><br>Attrited: %{y:,}<extra></extra>",
+      },
     ],
-    { title: "Headcount & Attrition by Department", barmode: "stack", margin: { t: 45, b: 55, l: 45, r: 15 }, font },
+    {
+      title: "Headcount & Exits by Department",
+      barmode: "stack",
+      margin: { t: 40, b: 55, l: 45, r: 12 },
+      xaxis: { automargin: true },
+      font,
+    },
     cfg
+  );
+  attachHoverInference(
+    "chartDbDept",
+    "hoverDbDept",
+    "Point at any department bar to check its exact attrition %.",
+    (pt) => {
+      const i = pt.pointIndex;
+      const diff = (dept.attrition_rate[i] - overallRate).toFixed(1);
+      const cmp = Number(diff) >= 0 ? `+${diff} pts above` : `${Math.abs(Number(diff))} pts below`;
+      return `<strong>${dept.labels[i]}</strong>: ${dept.attrited[i]} left out of ${dept.total[i]} (<strong>${dept.attrition_rate[i]}% rate</strong> — ${cmp} the ${overallRate}% company average).`;
+    }
   );
 
   const corrs = db.correlations_with_attrition;
@@ -508,46 +828,116 @@ function renderAllEDACharts(eda) {
         type: "bar",
         orientation: "h",
         marker: { color: corrs.values.map((v) => (v >= 0 ? "#dc2626" : "#2563eb")) },
+        hovertemplate: "<b>%{y}</b><br>Correlation: %{x:.4f}<extra></extra>",
       },
     ],
-    { title: "Top Numerical Correlations with Attrition", margin: { t: 45, b: 40, l: 155, r: 15 }, font },
+    {
+      title: "Top Numerical Signals",
+      margin: { t: 40, b: 36, l: 145, r: 12 },
+      xaxis: { automargin: true },
+      yaxis: { automargin: true },
+      font,
+    },
     cfg
   );
+  attachHoverInference(
+    "chartDbCorr",
+    "hoverDbCorr",
+    "Point at any bar to see whether it raises or lowers exit odds.",
+    (pt) => {
+      const v = Number(pt.x);
+      const dir = v >= 0 ? "higher values go with MORE exits" : "higher values go with HIGHER retention";
+      return `<strong>${pt.y}</strong> (r = ${v > 0 ? "+" : ""}${v.toFixed(3)}): ${dir}.`;
+    }
+  );
 
+  const dist = e8.distance_by_role_attrition;
   Plotly.newPlot(
     "chartEss1DistanceRole",
     [
-      { x: e8.distance_by_role_attrition.roles, y: e8.distance_by_role_attrition.yes_avg_distance, name: "Attrition: Yes", type: "bar", marker: { color: "#dc2626" } },
-      { x: e8.distance_by_role_attrition.roles, y: e8.distance_by_role_attrition.no_avg_distance, name: "Attrition: No", type: "bar", marker: { color: "#2563eb" } },
+      {
+        x: dist.roles,
+        y: dist.yes_avg_distance,
+        name: "Left (Yes)",
+        type: "bar",
+        marker: { color: "#dc2626" },
+        hovertemplate: "<b>%{x}</b><br>Leavers Avg Distance: %{y} km<extra></extra>",
+      },
+      {
+        x: dist.roles,
+        y: dist.no_avg_distance,
+        name: "Stayed (No)",
+        type: "bar",
+        marker: { color: "#2563eb" },
+        hovertemplate: "<b>%{x}</b><br>Stayers Avg Distance: %{y} km<extra></extra>",
+      },
     ],
     {
-      title: "1. Avg Distance From Home by Job Role & Attrition",
+      title: "1. Avg Commute Distance by Role & Attrition",
       barmode: "group",
-      margin: { t: 50, b: 105, l: 50, r: 15 },
-      xaxis: { tickangle: -28 },
+      margin: { t: 42, b: 95, l: 48, r: 12 },
+      xaxis: { tickangle: -28, automargin: true },
       yaxis: { title: "Avg Distance (km)" },
       font,
     },
     cfg
   );
+  attachHoverInference(
+    "chartEss1DistanceRole",
+    "hoverEss1DistanceRole",
+    "Hover any job role bar to compare travel distance for leavers vs stayers.",
+    (pt) => {
+      const i = pt.pointIndex;
+      const gap = (dist.yes_avg_distance[i] - dist.no_avg_distance[i]).toFixed(1);
+      const note = Number(gap) > 0 ? `+${gap} km longer commute among leavers` : `${Math.abs(Number(gap))} km shorter commute among leavers`;
+      return `<strong>${dist.roles[i]}</strong>: Leavers averaged <strong>${dist.yes_avg_distance[i]} km</strong> vs <strong>${dist.no_avg_distance[i]} km</strong> for stayers (${note}).`;
+    }
+  );
 
+  const inc = e8.income_by_education_attrition;
   Plotly.newPlot(
     "chartEss2IncomeEdu",
     [
-      { x: e8.income_by_education_attrition.education_levels, y: e8.income_by_education_attrition.yes_avg_income, name: "Attrition: Yes", type: "bar", marker: { color: "#dc2626" } },
-      { x: e8.income_by_education_attrition.education_levels, y: e8.income_by_education_attrition.no_avg_income, name: "Attrition: No", type: "bar", marker: { color: "#059669" } },
+      {
+        x: inc.education_levels,
+        y: inc.yes_avg_income,
+        name: "Left (Yes)",
+        type: "bar",
+        marker: { color: "#dc2626" },
+        hovertemplate: "<b>%{x}</b><br>Leavers Avg Pay: $%{y:,.0f}<extra></extra>",
+      },
+      {
+        x: inc.education_levels,
+        y: inc.no_avg_income,
+        name: "Stayed (No)",
+        type: "bar",
+        marker: { color: "#059669" },
+        hovertemplate: "<b>%{x}</b><br>Stayers Avg Pay: $%{y:,.0f}<extra></extra>",
+      },
     ],
     {
       title: "2. Avg Monthly Income by Education & Attrition",
       barmode: "group",
-      margin: { t: 50, b: 70, l: 60, r: 15 },
+      margin: { t: 42, b: 64, l: 58, r: 12 },
+      xaxis: { automargin: true },
       yaxis: { title: "Monthly Income ($)" },
       font,
     },
     cfg
   );
+  attachHoverInference(
+    "chartEss2IncomeEdu",
+    "hoverEss2IncomeEdu",
+    "Hover any education group to read the monthly pay gap.",
+    (pt) => {
+      const i = pt.pointIndex;
+      const diff = Math.round(inc.no_avg_income[i] - inc.yes_avg_income[i]);
+      const gapText = diff >= 0 ? `stayers earned <strong>$${diff.toLocaleString()}/mo more</strong>` : `leavers earned $${Math.abs(diff).toLocaleString()}/mo more`;
+      return `<strong>${inc.education_levels[i]}</strong>: Leavers averaged $${Math.round(inc.yes_avg_income[i]).toLocaleString()} vs $${Math.round(inc.no_avg_income[i]).toLocaleString()} for stayers — ${gapText}.`;
+    }
+  );
 
-  const renderRateChart = (elId, title, stats, color) => {
+  const renderRateChart = (elId, boxId, defaultMsg, title, stats, color, noun) => {
     const maxVal = stats.attrition_rate.length ? Math.max(...stats.attrition_rate) : 10;
     Plotly.newPlot(
       elId,
@@ -559,26 +949,37 @@ function renderAllEDACharts(eda) {
           text: stats.attrition_rate.map((v) => `${v}%`),
           textposition: "outside",
           marker: { color },
+          hovertemplate: "<b>%{x}</b><br>Attrition Rate: %{y}%<extra></extra>",
         },
       ],
       {
         title,
-        margin: { t: 50, b: 55, l: 50, r: 15 },
-        yaxis: { title: "Attrition Rate (%)", range: [0, Math.max(10, maxVal * 1.25)] },
+        margin: { t: 42, b: 52, l: 48, r: 12 },
+        xaxis: { automargin: true },
+        yaxis: { title: "Attrition Rate (%)", range: [0, Math.max(12, maxVal * 1.25)] },
         font,
       },
       cfg
     );
+
+    attachHoverInference(elId, boxId, defaultMsg, (pt) => {
+      const i = pt.pointIndex;
+      const rate = stats.attrition_rate[i];
+      const mult = overallRate > 0 ? (rate / overallRate).toFixed(1) : "1.0";
+      const rel = rate >= overallRate ? `${mult}x the company average` : `below the ${overallRate}% company average`;
+      return `<strong>${noun}: ${stats.labels[i]}</strong> — <strong>${stats.attrited[i]}</strong> of <strong>${stats.total[i]}</strong> staff left (<strong>${rate}% rate</strong>, ${rel}).`;
+    });
   };
 
-  renderRateChart("chartEss3Overtime", "3. OverTime vs Attrition Rate (%)", e8.overtime, ["#2563eb", "#dc2626"]);
-  renderRateChart("chartEss4JobSat", "4. Job Satisfaction vs Attrition Rate (%)", e8.job_satisfaction, "#f59e0b");
-  renderRateChart("chartEss5EnvSat", "5. Environment Satisfaction vs Attrition Rate (%)", e8.environment_satisfaction, "#8b5cf6");
-  renderRateChart("chartEss6Wlb", "6. Work-Life Balance vs Attrition Rate (%)", e8.work_life_balance, "#06b6d4");
-  renderRateChart("chartEss7Tenure", "7. Years At Company (1–2 Yr Window) vs Attrition (%)", e8.years_at_company, "#ef4444");
-  renderRateChart("chartEss8Age", "8. Age Group vs Attrition Rate (%)", e8.age_distribution, "#3b82f6");
+  renderRateChart("chartEss3Overtime", "hoverEss3Overtime", "Hover Yes or No to compare churn rates.", "3. OverTime vs Attrition Rate (%)", e8.overtime, ["#2563eb", "#dc2626"], "OverTime");
+  renderRateChart("chartEss4JobSat", "hoverEss4JobSat", "Hover any satisfaction level to see exit share.", "4. Job Satisfaction vs Attrition (%)", e8.job_satisfaction, "#f59e0b", "Job Satisfaction");
+  renderRateChart("chartEss5EnvSat", "hoverEss5EnvSat", "Hover any environment level to inspect turnover.", "5. Environment Satisfaction vs Attrition (%)", e8.environment_satisfaction, "#8b5cf6", "Environment");
+  renderRateChart("chartEss6Wlb", "hoverEss6Wlb", "Hover any balance rating to check leave risk.", "6. Work-Life Balance vs Attrition (%)", e8.work_life_balance, "#06b6d4", "Work-Life");
+  renderRateChart("chartEss7Tenure", "hoverEss7Tenure", "Hover any tenure bucket to compare exit rates.", "7. Tenure Window vs Attrition (%)", e8.years_at_company, "#ef4444", "Tenure");
+  renderRateChart("chartEss8Age", "hoverEss8Age", "Hover any age bracket to compare against baseline.", "8. Age Group vs Attrition (%)", e8.age_distribution, "#3b82f6", "Age Bracket");
 }
 
+/* ==================== TAB 2 REAL-TIME SIMULATOR ==================== */
 function buildTab2Form() {
   const defaults = OVERVIEW.benchmarks.defaults;
   const catOpts = OVERVIEW.benchmarks.categorical_options;
@@ -643,7 +1044,7 @@ function collectFormValues() {
 
 function schedulePrediction() {
   clearTimeout(PREDICT_DEBOUNCE);
-  PREDICT_DEBOUNCE = setTimeout(runIndividualPrediction, 160);
+  PREDICT_DEBOUNCE = setTimeout(runIndividualPrediction, 90);
 }
 
 async function runIndividualPrediction() {
@@ -665,6 +1066,7 @@ async function runIndividualPrediction() {
 function renderSideForecast(data, attributes) {
   document.getElementById("sideRetentionPct").textContent = `${data.retention_pct}%`;
   document.getElementById("sideRiskPct").textContent = `${data.attrition_risk_pct}%`;
+  document.getElementById("sideModelTag").textContent = `Active Model: ${data.model_used}`;
 
   const badge = document.getElementById("sideRiskBadge");
   badge.textContent = data.risk_tier;
@@ -672,15 +1074,14 @@ function renderSideForecast(data, attributes) {
     data.risk_tier === "High Risk" ? "badge-high" : data.risk_tier === "Moderate Risk" ? "badge-mod" : "badge-low"
   }`;
 
-  Plotly.newPlot(
+  Plotly.react(
     "retentionGauge",
     [
       {
         type: "indicator",
         mode: "gauge+number",
         value: data.retention_pct,
-        number: { suffix: "%", font: { size: 30, weight: 800 } },
-        title: { text: `Workforce Retention (${data.model_used})`, font: { size: 12 } },
+        number: { suffix: "%", valueformat: ".1f", font: { size: 30, weight: 800 } },
         gauge: {
           axis: { range: [0, 100] },
           bar: { color: data.retention_pct >= 70 ? "#059669" : data.retention_pct >= 45 ? "#d97706" : "#dc2626" },
@@ -692,8 +1093,8 @@ function renderSideForecast(data, attributes) {
         },
       },
     ],
-    { margin: { t: 35, b: 10, l: 25, r: 25 }, font: { family: "Inter, sans-serif" } },
-    { responsive: true }
+    { margin: { t: 22, b: 10, l: 34, r: 34 }, font: { family: "Plus Jakarta Sans, Inter, sans-serif" } },
+    { responsive: true, displayModeBar: false }
   );
 
   document.getElementById("benchInputInc").textContent = `$${Number(attributes.MonthlyIncome || 0).toLocaleString()}`;
@@ -730,7 +1131,7 @@ function renderSideForecast(data, attributes) {
         </div>`
           )
           .join("")
-      : `<div class="reason-detail">No strong protective factors identified for this profile.</div>`;
+      : `<div class="reason-detail">No strong protective factors matched for these inputs.</div>`;
 
   document.getElementById("actionsList").innerHTML = data.recommended_actions
     .map((a) => `<li>${a}</li>`)

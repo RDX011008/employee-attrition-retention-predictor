@@ -69,10 +69,10 @@ STATE = _load_baseline_state()
 
 
 def _predict_probabilities(feature_df: pd.DataFrame) -> np.ndarray:
-    """Blend active winning model with calibrated LR for smooth, reliable risk %."""
+    """Blend active winning model with balanced LR for responsive, well-calibrated risk %."""
     best_probs = STATE["best_pipeline"].predict_proba(feature_df)[:, 1]
     lr_probs = STATE["lr_pipeline"].predict_proba(feature_df)[:, 1]
-    blended = 0.70 * best_probs + 0.30 * lr_probs
+    blended = 0.55 * best_probs + 0.45 * lr_probs
     return np.clip(blended, 0.01, 0.99)
 
 
