@@ -1,0 +1,699 @@
+{
+  "data_info": {
+    "rows": 1470,
+    "columns": 35,
+    "missing_values": 0,
+    "duplicate_rows": 0,
+    "numeric_columns": 26,
+    "categorical_columns": 9,
+    "attrition_yes": 237,
+    "attrition_no": 1233,
+    "attrition_rate_pct": 16.12,
+    "retention_rate_pct": 83.88,
+    "constant_columns": [
+      "EmployeeCount",
+      "Over18",
+      "StandardHours"
+    ],
+    "columns_info": [
+      {
+        "column": "Age",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 43,
+        "mean_or_mode": 36.92,
+        "is_constant": false
+      },
+      {
+        "column": "Attrition",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 2,
+        "mean_or_mode": "No",
+        "is_constant": false
+      },
+      {
+        "column": "BusinessTravel",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 3,
+        "mean_or_mode": "Travel_Rarely",
+        "is_constant": false
+      },
+      {
+        "column": "DailyRate",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 886,
+        "mean_or_mode": 802.49,
+        "is_constant": false
+      },
+      {
+        "column": "Department",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 3,
+        "mean_or_mode": "Research & Development",
+        "is_constant": false
+      },
+      {
+        "column": "DistanceFromHome",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 29,
+        "mean_or_mode": 9.19,
+        "is_constant": false
+      },
+      {
+        "column": "Education",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 5,
+        "mean_or_mode": 2.91,
+        "is_constant": false
+      },
+      {
+        "column": "EducationField",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 6,
+        "mean_or_mode": "Life Sciences",
+        "is_constant": false
+      },
+      {
+        "column": "EmployeeCount",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1,
+        "mean_or_mode": 1.0,
+        "is_constant": true
+      },
+      {
+        "column": "EmployeeNumber",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1470,
+        "mean_or_mode": 1024.87,
+        "is_constant": false
+      },
+      {
+        "column": "EnvironmentSatisfaction",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 2.72,
+        "is_constant": false
+      },
+      {
+        "column": "Gender",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 2,
+        "mean_or_mode": "Male",
+        "is_constant": false
+      },
+      {
+        "column": "HourlyRate",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 71,
+        "mean_or_mode": 65.89,
+        "is_constant": false
+      },
+      {
+        "column": "JobInvolvement",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 2.73,
+        "is_constant": false
+      },
+      {
+        "column": "JobLevel",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 5,
+        "mean_or_mode": 2.06,
+        "is_constant": false
+      },
+      {
+        "column": "JobRole",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 9,
+        "mean_or_mode": "Sales Executive",
+        "is_constant": false
+      },
+      {
+        "column": "JobSatisfaction",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 2.73,
+        "is_constant": false
+      },
+      {
+        "column": "MaritalStatus",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 3,
+        "mean_or_mode": "Married",
+        "is_constant": false
+      },
+      {
+        "column": "MonthlyIncome",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1349,
+        "mean_or_mode": 6502.93,
+        "is_constant": false
+      },
+      {
+        "column": "MonthlyRate",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1427,
+        "mean_or_mode": 14313.1,
+        "is_constant": false
+      },
+      {
+        "column": "NumCompaniesWorked",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 10,
+        "mean_or_mode": 2.69,
+        "is_constant": false
+      },
+      {
+        "column": "Over18",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1,
+        "mean_or_mode": "Y",
+        "is_constant": true
+      },
+      {
+        "column": "OverTime",
+        "dtype": "str",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 2,
+        "mean_or_mode": "No",
+        "is_constant": false
+      },
+      {
+        "column": "PercentSalaryHike",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 15,
+        "mean_or_mode": 15.21,
+        "is_constant": false
+      },
+      {
+        "column": "PerformanceRating",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 2,
+        "mean_or_mode": 3.15,
+        "is_constant": false
+      },
+      {
+        "column": "RelationshipSatisfaction",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 2.71,
+        "is_constant": false
+      },
+      {
+        "column": "StandardHours",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 1,
+        "mean_or_mode": 80.0,
+        "is_constant": true
+      },
+      {
+        "column": "StockOptionLevel",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 0.79,
+        "is_constant": false
+      },
+      {
+        "column": "TotalWorkingYears",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 40,
+        "mean_or_mode": 11.28,
+        "is_constant": false
+      },
+      {
+        "column": "TrainingTimesLastYear",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 7,
+        "mean_or_mode": 2.8,
+        "is_constant": false
+      },
+      {
+        "column": "WorkLifeBalance",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 4,
+        "mean_or_mode": 2.76,
+        "is_constant": false
+      },
+      {
+        "column": "YearsAtCompany",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 37,
+        "mean_or_mode": 7.01,
+        "is_constant": false
+      },
+      {
+        "column": "YearsInCurrentRole",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 19,
+        "mean_or_mode": 4.23,
+        "is_constant": false
+      },
+      {
+        "column": "YearsSinceLastPromotion",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 16,
+        "mean_or_mode": 2.19,
+        "is_constant": false
+      },
+      {
+        "column": "YearsWithCurrManager",
+        "dtype": "int64",
+        "non_null": 1470,
+        "null_count": 0,
+        "unique": 18,
+        "mean_or_mode": 4.12,
+        "is_constant": false
+      }
+    ]
+  },
+  "eda": {
+    "database_overview": {
+      "attrition_split": {
+        "Retained (No)": 1233,
+        "Attrited (Yes)": 237
+      },
+      "department_breakdown": {
+        "labels": [
+          "Human Resources",
+          "Research & Development",
+          "Sales"
+        ],
+        "total": [
+          63,
+          961,
+          446
+        ],
+        "attrited": [
+          12,
+          133,
+          92
+        ],
+        "retained": [
+          51,
+          828,
+          354
+        ],
+        "attrition_rate": [
+          19.05,
+          13.84,
+          20.63
+        ]
+      },
+      "jobrole_breakdown": {
+        "labels": [
+          "Research Director",
+          "Manager",
+          "Healthcare Representative",
+          "Manufacturing Director",
+          "Human Resources",
+          "Sales Representative",
+          "Research Scientist",
+          "Sales Executive",
+          "Laboratory Technician"
+        ],
+        "retained": [
+          78,
+          97,
+          122,
+          135,
+          40,
+          50,
+          245,
+          269,
+          197
+        ],
+        "attrited": [
+          2,
+          5,
+          9,
+          10,
+          12,
+          33,
+          47,
+          57,
+          62
+        ],
+        "attrition_rate": [
+          2.5,
+          4.9,
+          6.87,
+          6.9,
+          23.08,
+          39.76,
+          16.1,
+          17.48,
+          23.94
+        ]
+      },
+      "correlations_with_attrition": {
+        "features": [
+          "TotalWorkingYears",
+          "JobLevel",
+          "YearsInCurrentRole",
+          "MonthlyIncome",
+          "Age",
+          "YearsWithCurrManager",
+          "PercentSalaryHike",
+          "HourlyRate",
+          "PerformanceRating",
+          "MonthlyRate",
+          "NumCompaniesWorked",
+          "DistanceFromHome"
+        ],
+        "values": [
+          -0.1711,
+          -0.1691,
+          -0.1605,
+          -0.1598,
+          -0.1592,
+          -0.1562,
+          -0.0135,
+          -0.0068,
+          0.0029,
+          0.0152,
+          0.0435,
+          0.0779
+        ]
+      }
+    },
+    "essential_8": {
+      "distance_by_role_attrition": {
+        "roles": [
+          "Healthcare Representative",
+          "Human Resources",
+          "Sales Executive",
+          "Manager",
+          "Research Scientist",
+          "Laboratory Technician",
+          "Manufacturing Director",
+          "Sales Representative",
+          "Research Director"
+        ],
+        "yes_avg_distance": [
+          17.67,
+          13.42,
+          12.65,
+          10.0,
+          9.77,
+          9.66,
+          8.8,
+          8.15,
+          7.0
+        ],
+        "no_avg_distance": [
+          9.2,
+          6.6,
+          9.03,
+          7.93,
+          8.87,
+          9.33,
+          9.53,
+          9.0,
+          8.47
+        ]
+      },
+      "income_by_education_attrition": {
+        "education_levels": [
+          "1 - Below College",
+          "2 - College",
+          "3 - Bachelor",
+          "4 - Master",
+          "5 - Doctor"
+        ],
+        "yes_avg_income": [
+          4360.16,
+          4282.55,
+          4770.24,
+          5335.16,
+          5850.2
+        ],
+        "no_avg_income": [
+          5926.13,
+          6586.06,
+          6882.92,
+          7087.81,
+          8559.91
+        ]
+      },
+      "overtime": {
+        "labels": [
+          "No",
+          "Yes"
+        ],
+        "total": [
+          1054,
+          416
+        ],
+        "attrited": [
+          110,
+          127
+        ],
+        "retained": [
+          944,
+          289
+        ],
+        "attrition_rate": [
+          10.44,
+          30.53
+        ]
+      },
+      "job_satisfaction": {
+        "labels": [
+          "1 - Low",
+          "2 - Medium",
+          "3 - High",
+          "4 - Very High"
+        ],
+        "total": [
+          289,
+          280,
+          442,
+          459
+        ],
+        "attrited": [
+          66,
+          46,
+          73,
+          52
+        ],
+        "retained": [
+          223,
+          234,
+          369,
+          407
+        ],
+        "attrition_rate": [
+          22.84,
+          16.43,
+          16.52,
+          11.33
+        ]
+      },
+      "environment_satisfaction": {
+        "labels": [
+          "1 - Low",
+          "2 - Medium",
+          "3 - High",
+          "4 - Very High"
+        ],
+        "total": [
+          284,
+          287,
+          453,
+          446
+        ],
+        "attrited": [
+          72,
+          43,
+          62,
+          60
+        ],
+        "retained": [
+          212,
+          244,
+          391,
+          386
+        ],
+        "attrition_rate": [
+          25.35,
+          14.98,
+          13.69,
+          13.45
+        ]
+      },
+      "work_life_balance": {
+        "labels": [
+          "1 - Bad",
+          "2 - Good",
+          "3 - Better",
+          "4 - Best"
+        ],
+        "total": [
+          80,
+          344,
+          893,
+          153
+        ],
+        "attrited": [
+          25,
+          58,
+          127,
+          27
+        ],
+        "retained": [
+          55,
+          286,
+          766,
+          126
+        ],
+        "attrition_rate": [
+          31.25,
+          16.86,
+          14.22,
+          17.65
+        ]
+      },
+      "years_at_company": {
+        "labels": [
+          "0-1 yr",
+          "2 yrs",
+          "3-5 yrs",
+          "6-10 yrs",
+          "10+ yrs"
+        ],
+        "total": [
+          215,
+          127,
+          434,
+          448,
+          246
+        ],
+        "attrited": [
+          75,
+          27,
+          60,
+          55,
+          20
+        ],
+        "retained": [
+          140,
+          100,
+          374,
+          393,
+          226
+        ],
+        "attrition_rate": [
+          34.88,
+          21.26,
+          13.82,
+          12.28,
+          8.13
+        ]
+      },
+      "age_distribution": {
+        "labels": [
+          "18-25",
+          "26-32",
+          "33-40",
+          "41-48",
+          "49-60"
+        ],
+        "total": [
+          123,
+          393,
+          489,
+          268,
+          197
+        ],
+        "attrited": [
+          44,
+          85,
+          56,
+          27,
+          25
+        ],
+        "retained": [
+          79,
+          308,
+          433,
+          241,
+          172
+        ],
+        "attrition_rate": [
+          35.77,
+          21.63,
+          11.45,
+          10.07,
+          12.69
+        ]
+      }
+    }
+  }
+}

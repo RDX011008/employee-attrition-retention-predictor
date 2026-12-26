@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TalentGuard AI — Employee Attrition &amp; Workforce Retention</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">TG</div>
+        <div>
+          <h1>TalentGuard AI</h1>
+          <p>IT Workforce Retention, EDA &amp; 13-Model Attrition Intelligence</p>
+        </div>
+      </div>
+
+      <nav class="tab-switcher" role="tablist">
+        <button id="tabBtn1" class="tab-btn active" data-tab="tab1" role="tab" aria-selected="true">
+          <span class="tab-num">1</span>
+          <span>Excel Upload, Top 10 Risk, Data &amp; EDA</span>
+        </button>
+        <button id="tabBtn2" class="tab-btn" data-tab="tab2" role="tab" aria-selected="false">
+          <span class="tab-num">2</span>
+          <span>Individual Retention Predictor &amp; Reasons</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== TAB 1 ==================== -->
+    <section id="tab1" class="tab-panel active">
+      <!-- KPI Banner -->
+      <div class="kpi-grid">
+        <div class="kpi-card">
+          <span class="kpi-label">Company Dataset</span>
+          <strong class="kpi-value" id="kpiTotalRows">—</strong>
+          <span class="kpi-sub" id="kpiColsCount">Loading schema...</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Historical Attrition Rate</span>
+          <strong class="kpi-value danger-text" id="kpiAttrRate">—</strong>
+          <span class="kpi-sub" id="kpiAttrSplit">—</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Winning Model (ROC-AUC)</span>
+          <strong class="kpi-value accent-text" id="kpiBestModel">—</strong>
+          <span class="kpi-sub" id="kpiBestAuc">13 models evaluated</span>
+        </div>
+        <div class="kpi-card">
+          <span class="kpi-label">Uploaded Sheet Status</span>
+          <strong class="kpi-value" id="kpiUploadCount">Not uploaded</strong>
+          <span class="kpi-sub" id="kpiUploadSub">Upload Excel or run sample</span>
+        </div>
+      </div>
+
+      <!-- 1. EXCEL UPLOAD & TOP 10 AT-RISK EMPLOYEES -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>1. Batch Excel Risk Scanner — Top 10 Highest Attrition Risk Employees</h2>
+            <p>Upload your HR Excel sheet (<code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code>) to rank the top 10 individuals at highest risk of leaving.</p>
+          </div>
+          <div class="header-actions">
+            <a href="/api/sample-excel" class="btn btn-outline" download>Download Sample Excel</a>
+            <button id="btnRunSample" class="btn btn-secondary">Load &amp; Scan Sample Excel</button>
+          </div>
+        </div>
+
+        <div id="dropZone" class="drop-zone">
+          <input type="file" id="excelInput" accept=".xlsx,.xls,.csv" hidden />
+          <div class="drop-zone-content">
+            <div class="upload-badge">XLSX / CSV</div>
+            <p class="drop-title">Drag &amp; drop your employee Excel sheet here, or <button id="btnBrowse" class="link-btn" type="button">browse file</button></p>
+            <p class="drop-hint">Automatically aligns to the 30 predictive attributes, flags missing columns if any, and identifies the Top 10 retention risks.</p>
+          </div>
+        </div>
+
+        <div id="uploadAlert" class="alert hidden"></div>
+
+        <div id="top10Container" class="hidden">
+          <div class="upload-summary-bar">
+            <span class="pill pill-neutral" id="summaryScanned">0 Employees Scanned</span>
+            <span class="pill pill-danger" id="summaryHighRisk">0 High Risk</span>
+            <span class="pill pill-warn" id="summaryModRisk">0 Moderate Risk</span>
+            <span class="pill pill-success" id="summaryAvgRetention">Avg Retention: —%</span>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Emp #</th>
+                  <th>Department</th>
+                  <th>Job Role</th>
+                  <th>Monthly Income</th>
+                  <th>Distance (km)</th>
+                  <th>OverTime</th>
+                  <th>Tenure (Yrs)</th>
+                  <th>Attrition Risk %</th>
+                  <th>Retention %</th>
+                  <th>Top Risk Drivers</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody id="top10Tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. DATA FRAME & DATA INFO -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>2. Data Frame &amp; Data Info Explorer</h2>
+            <p>Inspect the active dataset structure, column data types, missing values, and browse employee records.</p>
+          </div>
+          <div class="subtab-pills">
+            <button class="subpill active" data-dfsource="base" id="srcBaseBtn">Company Training Dataset (1,470)</button>
+            <button class="subpill hidden" data-dfsource="uploaded" id="srcUploadBtn">Uploaded Excel Sheet</button>
+          </div>
+        </div>
+
+        <div class="split-2">
+          <!-- Data Info Panel -->
+          <div class="subcard">
+            <div class="subcard-title-row">
+              <h3>Data Info Summary</h3>
+              <span class="badge badge-info" id="infoShapeBadge">—</span>
+            </div>
+            <div class="info-mini-grid" id="infoMiniGrid"></div>
+            <div class="table-wrap scroll-table-sm">
+              <table class="data-table compact">
+                <thead>
+                  <tr>
+                    <th>Column</th>
+                    <th>Type</th>
+                    <th>Non-Null</th>
+                    <th>Unique</th>
+                    <th>Mean / Mode</th>
+                  </tr>
+                </thead>
+                <tbody id="dataInfoTbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Data Frame Preview Panel -->
+          <div class="subcard">
+            <div class="subcard-title-row">
+              <h3>DataFrame Records</h3>
+              <div class="df-controls">
+                <input type="text" id="dfSearch" placeholder="Search role, dept, ID..." />
+                <select id="dfAttritionFilter">
+                  <option value="All">Attrition: All</option>
+                  <option value="Yes">Attrition: Yes</option>
+                  <option value="No">Attrition: No</option>
+                </select>
+              </div>
+            </div>
+            <div class="table-wrap scroll-table-sm">
+              <table class="data-table compact">
+                <thead id="dfThead"></thead>
+                <tbody id="dfTbody"></tbody>
+              </table>
+            </div>
+            <div class="pagination-bar">
+              <span id="dfPageInfo">Page 1</span>
+              <div>
+                <button id="dfPrev" class="btn btn-sm btn-outline">Prev</button>
+                <button id="dfNext" class="btn btn-sm btn-outline">Next</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. EXPLORATORY DATA ANALYSIS (EDA) -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>3. Exploratory Data Analysis (EDA)</h2>
+            <p>Visual representation of the company database alongside graphical analysis of the <strong>8 essential attributes</strong>.</p>
+          </div>
+        </div>
+
+        <h3 class="section-subtitle">A. Visual Representation of the Database</h3>
+        <div class="chart-grid-3">
+          <div class="chart-card"><div id="chartDbAttrition" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartDbDept" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartDbCorr" class="plot-box"></div></div>
+        </div>
+
+        <h3 class="section-subtitle">B. Graphical Representation of the 8 Essential Attributes</h3>
+        <div class="chart-grid-2">
+          <div class="chart-card"><div id="chartEss1DistanceRole" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss2IncomeEdu" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss3Overtime" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss4JobSat" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss5EnvSat" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss6Wlb" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss7Tenure" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartEss8Age" class="plot-box"></div></div>
+        </div>
+      </section>
+
+      <!-- 4. 13 CLASSIFICATION & REGRESSION MODELS COMPARISON TABLE -->
+      <section class="card">
+        <div class="card-header">
+          <div>
+            <h2>4. 13 Classification &amp; Regression Models — Unified Benchmark Table</h2>
+            <p>Evaluated on a stratified 80/20 split (<span id="splitSummary">—</span>). Regression outputs are clipped to [0, 1] and thresholded at 0.50 for unified classification + regression error comparison.</p>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table" id="modelsTable">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Model Name</th>
+                <th>Type</th>
+                <th>Accuracy</th>
+                <th>Precision</th>
+                <th>Recall</th>
+                <th>Specificity</th>
+                <th>F1 Score</th>
+                <th>ROC-AUC</th>
+                <th>R² Score</th>
+                <th>MAE</th>
+                <th>RMSE</th>
+              </tr>
+            </thead>
+            <tbody id="modelsTbody"></tbody>
+          </table>
+        </div>
+
+        <div class="chart-grid-2 mt-20">
+          <div class="chart-card"><div id="chartModelBars" class="plot-box"></div></div>
+          <div class="chart-card"><div id="chartRocCurves" class="plot-box"></div></div>
+        </div>
+      </section>
+    </section>
+
+    <!-- ==================== TAB 2 ==================== -->
+    <section id="tab2" class="tab-panel">
+      <div class="tab2-layout">
+        <!-- Left: Attribute Inputs -->
+        <div class="tab2-form-col">
+          <div class="card">
+            <div class="card-header">
+              <div>
+                <h2>Employee Attributes Input</h2>
+                <p>Fill in values manually or pre-fill from an uploaded Excel row to see live Workforce Retention % and risk reasons on the side.</p>
+              </div>
+              <button id="btnResetDefaults" class="btn btn-outline btn-sm" type="button">Reset Medians</button>
+            </div>
+
+            <div class="prefill-bar">
+              <label for="employeePresetSelect"><strong>Quick-Load Employee (from Excel / Top 10):</strong></label>
+              <select id="employeePresetSelect">
+                <option value="">— Upload or scan Sample Excel in Tab 1 to populate employees —</option>
+              </select>
+            </div>
+
+            <form id="predictForm">
+              <!-- Group 1: Policy, Commute & Tenure -->
+              <div class="form-section">
+                <h3>1. Role, Tenure &amp; Commute Factors</h3>
+                <div class="form-grid" id="groupRoleCommute"></div>
+              </div>
+
+              <!-- Group 2: Salary & Skills -->
+              <div class="form-section">
+                <h3>2. Compensation, Skills &amp; Career Growth</h3>
+                <div class="form-grid" id="groupCompensation"></div>
+              </div>
+
+              <!-- Group 3: Satisfaction & Work-Life Scales -->
+              <div class="form-section">
+                <h3>3. Environment, Satisfaction &amp; Work-Life Ratings</h3>
+                <div class="form-grid" id="groupSatisfaction"></div>
+              </div>
+
+              <!-- Group 4: Personal & Background -->
+              <div class="form-section">
+                <h3>4. Personal &amp; Background Attributes</h3>
+                <div class="form-grid" id="groupPersonal"></div>
+              </div>
+            </form>
+          </div>
+        </div>
+
+        <!-- Right: Side Panel with Retention % & Possible Reasons -->
+        <aside class="tab2-side-col">
+          <div class="card sticky-side">
+            <div class="side-header">
+              <h2>Workforce Retention Forecast</h2>
+              <span id="sideRiskBadge" class="badge badge-info">Calculating...</span>
+            </div>
+
+            <div id="retentionGauge" class="gauge-box"></div>
+
+            <div class="side-metrics-row">
+              <div class="side-metric retention-bg">
+                <span>Retention Likelihood</span>
+                <strong id="sideRetentionPct">—%</strong>
+              </div>
+              <div class="side-metric risk-bg">
+                <span>Attrition Risk</span>
+                <strong id="sideRiskPct">—%</strong>
+              </div>
+            </div>
+
+            <div class="salary-benchmark-box" id="salaryBenchmarkBox">
+              <div class="bench-title">Salary vs. Company Peer Median</div>
+              <div class="bench-row">
+                <span>Input Income: <strong id="benchInputInc">—</strong></span>
+                <span>Peer Median: <strong id="benchPeerInc">—</strong></span>
+              </div>
+              <div class="bench-diff" id="benchDiffText">—</div>
+            </div>
+
+            <div class="reasons-block">
+              <h3>Possible Reasons (Risk Drivers)</h3>
+              <div id="riskReasonsList" class="reason-list"></div>
+            </div>
+
+            <div class="reasons-block">
+              <h3>Protective Factors</h3>
+              <div id="protectiveList" class="reason-list"></div>
+            </div>
+
+            <div class="reasons-block">
+              <h3>Recommended HR Actions</h3>
+              <ul id="actionsList" class="actions-list"></ul>
+            </div>
+          </div>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>TalentGuard AI • Strictly modeled on the IBM HR Analytics Employee Attrition Dataset (35 columns, 1,470 rows, 13 ML models)</p>
+  </footer>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
