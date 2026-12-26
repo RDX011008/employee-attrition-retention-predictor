@@ -272,22 +272,21 @@
 
           <div class="hover-insight-banner" id="top10HoverInsight">
             <span class="insight-tag">Cursor Insight</span>
-            <span class="insight-text">Move your cursor over any employee row below to preview why they scored high risk.</span>
+            <span class="insight-text">Hover over any card or row below to inspect why they scored highest risk.</span>
           </div>
+
+          <!-- Top 3 Priority Risk Podium -->
+          <div class="top3-podium-grid" id="top10Podium"></div>
 
           <div class="table-wrap">
             <table class="data-table">
               <thead>
                 <tr>
                   <th>Rank</th>
-                  <th>Emp #</th>
-                  <th>Department</th>
-                  <th>Job Role</th>
-                  <th>Monthly Income</th>
-                  <th>Distance (km)</th>
-                  <th>OverTime</th>
-                  <th>Tenure (Yrs)</th>
-                  <th>Attrition Risk %</th>
+                  <th>Employee</th>
+                  <th>Pay &amp; Commute</th>
+                  <th>Work Load &amp; Tenure</th>
+                  <th>Leave Risk Meter</th>
                   <th>Retention %</th>
                   <th>Key Drivers</th>
                   <th>Action</th>
@@ -304,18 +303,21 @@
         <div class="card-header">
           <div>
             <h2>2. Data Frame &amp; Schema Check</h2>
-            <p>Browse columns, missing counts, and live rows from your currently loaded file.</p>
+            <p>Inspect data health, column types, completeness bars, and filter live employee records.</p>
           </div>
           <div class="subtab-pills">
             <span class="badge badge-info" id="activeDatasetBadge">Company Baseline Dataset (1,470)</span>
           </div>
         </div>
 
+        <!-- Creative Schema Health Telemetry Strip -->
+        <div class="schema-health-bar" id="schemaHealthBar"></div>
+
         <div class="split-2">
           <!-- Data Info Panel -->
           <div class="subcard">
             <div class="subcard-title-row">
-              <h3>Column Summary</h3>
+              <h3>Column Health &amp; Stats</h3>
               <span class="badge badge-info" id="infoShapeBadge">—</span>
             </div>
             <div class="info-mini-grid" id="infoMiniGrid"></div>
@@ -324,8 +326,8 @@
                 <thead>
                   <tr>
                     <th>Column</th>
-                    <th>Type</th>
-                    <th>Non-Null</th>
+                    <th>Kind</th>
+                    <th>Fill Rate</th>
                     <th>Unique</th>
                     <th>Mean / Mode</th>
                   </tr>
@@ -355,8 +357,8 @@
               </table>
             </div>
             <div class="pagination-bar">
-              <span id="dfPageInfo">Page 1</span>
-              <div>
+              <span class="page-pill-badge" id="dfPageInfo">Page 1</span>
+              <div class="pagination-btns">
                 <button id="dfPrev" class="btn btn-sm btn-outline">Prev</button>
                 <button id="dfNext" class="btn btn-sm btn-outline">Next</button>
               </div>
@@ -522,9 +524,17 @@
         <div class="card-header">
           <div>
             <h2>4. All 13 Classification &amp; Regression Models — Scoreboard</h2>
-            <p>Tested on an 80/20 stratified holdout (<span id="splitSummary">—</span>). Hover any model row or chart bar to read plain-English score insights.</p>
+            <p>Tested on an 80/20 stratified holdout (<span id="splitSummary">—</span>). Filter model families or hover any row to compare performance.</p>
+          </div>
+          <div class="model-filter-pills" id="modelFilterPills">
+            <button type="button" class="filter-pill active" data-filter="All">All (13)</button>
+            <button type="button" class="filter-pill" data-filter="Classification">Classification (10)</button>
+            <button type="button" class="filter-pill" data-filter="Regression">Regression (3)</button>
           </div>
         </div>
+
+        <!-- Top 3 Champion Arena Cards -->
+        <div class="champion-arena-grid" id="championModelsStrip"></div>
 
         <div class="hover-insight-banner" id="modelsHoverInsight">
           <span class="insight-tag">Cursor Insight</span>
@@ -535,18 +545,16 @@
           <table class="data-table" id="modelsTable">
             <thead>
               <tr>
-                <th>#</th>
+                <th>Rank</th>
                 <th>Model Name</th>
-                <th>Type</th>
+                <th>Family</th>
                 <th>Accuracy</th>
                 <th>Precision</th>
                 <th>Recall</th>
                 <th>Specificity</th>
                 <th>F1 Score</th>
                 <th>ROC-AUC</th>
-                <th>R² Score</th>
-                <th>MAE</th>
-                <th>RMSE</th>
+                <th>R² / Error</th>
               </tr>
             </thead>
             <tbody id="modelsTbody"></tbody>
@@ -587,30 +595,64 @@
             </div>
 
             <div class="prefill-bar">
-              <label for="employeePresetSelect"><strong>Quick-Load Employee (from Excel / Top 10):</strong></label>
+              <label for="employeePresetSelect"><strong>Quick-Load Employee:</strong></label>
               <select id="employeePresetSelect">
                 <option value="">— Upload or run Sample Excel in Tab 1 to load employees —</option>
               </select>
             </div>
 
+            <div class="scenario-bar">
+              <span class="scenario-label">Try an Archetype:</span>
+              <div class="scenario-pills">
+                <button type="button" class="scenario-pill" data-scenario="healthy">Balanced Star</button>
+                <button type="button" class="scenario-pill" data-scenario="overtime_commute">Overworked Commuter</button>
+                <button type="button" class="scenario-pill" data-scenario="underpaid_rookie">Underpaid Rookie</button>
+                <button type="button" class="scenario-pill" data-scenario="stalled_vet">Stalled Mid-Tenure</button>
+              </div>
+            </div>
+
             <form id="predictForm">
-              <div class="form-section">
-                <h3>1. Role, Tenure &amp; Commute</h3>
+              <div class="form-section form-sec-blue">
+                <div class="form-sec-head">
+                  <span class="form-sec-badge">01</span>
+                  <div>
+                    <h3>Role, Tenure &amp; Commute</h3>
+                    <p>Job level, daily travel distance, overtime load, and tenure progression</p>
+                  </div>
+                </div>
                 <div class="form-grid" id="groupRoleCommute"></div>
               </div>
 
-              <div class="form-section">
-                <h3>2. Pay, Skills &amp; Career Growth</h3>
+              <div class="form-section form-sec-emerald">
+                <div class="form-sec-head">
+                  <span class="form-sec-badge">02</span>
+                  <div>
+                    <h3>Pay, Skills &amp; Career Growth</h3>
+                    <p>Monthly salary vs peers, annual raises, stock grants, and schooling</p>
+                  </div>
+                </div>
                 <div class="form-grid" id="groupCompensation"></div>
               </div>
 
-              <div class="form-section">
-                <h3>3. Workplace &amp; Work-Life Ratings</h3>
-                <div class="form-grid" id="groupSatisfaction"></div>
+              <div class="form-section form-sec-amber">
+                <div class="form-sec-head">
+                  <span class="form-sec-badge">03</span>
+                  <div>
+                    <h3>Workplace &amp; Work-Life Ratings</h3>
+                    <p>Click any rating level below—predicted retention shifts right away</p>
+                  </div>
+                </div>
+                <div class="form-grid form-grid-pills" id="groupSatisfaction"></div>
               </div>
 
-              <div class="form-section">
-                <h3>4. Background Details</h3>
+              <div class="form-section form-sec-slate">
+                <div class="form-sec-head">
+                  <span class="form-sec-badge">04</span>
+                  <div>
+                    <h3>Background Details</h3>
+                    <p>Age, prior employers, recent training sessions, and family status</p>
+                  </div>
+                </div>
                 <div class="form-grid" id="groupPersonal"></div>
               </div>
             </form>

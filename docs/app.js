@@ -177,20 +177,52 @@ function renderKPIs(uploadMeta = null) {
   document.getElementById("kpiBestModel").textContent = best.model;
   document.getElementById("kpiBestAuc").textContent = `ROC-AUC ${best.roc_auc.toFixed(4)} | F1 ${best.f1_score.toFixed(4)}`;
 
+  const uploadEl = document.getElementById("kpiUploadCount");
   if (uploadMeta) {
-    document.getElementById("kpiUploadCount").textContent = uploadMeta.filename;
+    uploadEl.textContent = uploadMeta.filename;
+    uploadEl.title = uploadMeta.filename;
     document.getElementById("kpiUploadSub").textContent = uploadMeta.retrained
       ? `Retrained all 13 models | Avg Retention ${uploadMeta.avg_retention_pct}%`
       : `Scored sheet | Avg Retention ${uploadMeta.avg_retention_pct}%`;
     document.getElementById("activeDatasetBadge").textContent = `${uploadMeta.filename} (${info.rows.toLocaleString()} rows)`;
   } else {
-    document.getElementById("kpiUploadCount").textContent = `Baseline (${info.rows.toLocaleString()})`;
+    uploadEl.textContent = `Baseline (${info.rows.toLocaleString()})`;
+    uploadEl.title = "Company Baseline Dataset";
     document.getElementById("kpiUploadSub").textContent = "Upload a sheet to retrain & refresh";
     document.getElementById("activeDatasetBadge").textContent = `Company Baseline Dataset (${info.rows.toLocaleString()} rows)`;
   }
 }
 
 function renderDataInfo(info) {
+  const totalCells = Math.max(1, info.rows * info.columns);
+  const completeness = Number((100 - (info.missing_values / totalCells) * 100).toFixed(2));
+  const dupFreePct = info.rows > 0 ? Number((100 - (info.duplicate_rows / info.rows) * 100).toFixed(2)) : 100;
+  const numSharePct = info.columns > 0 ? Math.round((info.numeric_columns / info.columns) * 100) : 50;
+  const constCount = (info.constant_columns || []).length;
+
+  document.getElementById("schemaHealthBar").innerHTML = `
+    <div class="health-tile">
+      <div class="health-tile-top"><span>Data Completeness</span><span>${completeness}%</span></div>
+      <div class="health-tile-val">${info.missing_values === 0 ? "100% Clean" : `${info.missing_values.toLocaleString()} gaps`}</div>
+      <div class="health-bar-track"><div class="health-bar-fill fill-green" style="width:${completeness}%"></div></div>
+    </div>
+    <div class="health-tile">
+      <div class="health-tile-top"><span>Unique Rows</span><span>${dupFreePct}%</span></div>
+      <div class="health-tile-val">${info.duplicate_rows === 0 ? "No Duplicates" : `${info.duplicate_rows.toLocaleString()} duplicates`}</div>
+      <div class="health-bar-track"><div class="health-bar-fill" style="width:${dupFreePct}%"></div></div>
+    </div>
+    <div class="health-tile">
+      <div class="health-tile-top"><span>Column Mix</span><span>${numSharePct}% Num</span></div>
+      <div class="health-tile-val">${info.numeric_columns} Num / ${info.categorical_columns} Cat</div>
+      <div class="health-bar-track"><div class="health-bar-fill fill-cyan" style="width:${numSharePct}%"></div></div>
+    </div>
+    <div class="health-tile">
+      <div class="health-tile-top"><span>Schema Check</span><span>${info.columns} Cols</span></div>
+      <div class="health-tile-val">${constCount > 0 ? `${constCount} Constant` : "All Varying"}</div>
+      <div class="health-bar-track"><div class="health-bar-fill fill-green" style="width:100%"></div></div>
+    </div>
+  `;
+
   document.getElementById("infoShapeBadge").textContent = `${info.rows.toLocaleString()} rows × ${info.columns} cols`;
   document.getElementById("infoMiniGrid").innerHTML = `
     <div class="info-mini-item"><span>Missing Values</span><strong>${info.missing_values.toLocaleString()}</strong></div>
@@ -199,16 +231,27 @@ function renderDataInfo(info) {
   `;
   const tbody = document.getElementById("dataInfoTbody");
   tbody.innerHTML = info.columns_info
-    .map(
-      (c) => `
+    .map((c) => {
+      const kindBadge = c.dtype.startsWith("int")
+        ? '<span class="kind-pill kind-num">INT</span>'
+        : c.dtype.startsWith("float")
+          ? '<span class="kind-pill kind-num">DEC</span>'
+          : '<span class="kind-pill kind-cat">TEXT</span>';
+      const fillPct = info.rows > 0 ? Math.round((c.non_null / info.rows) * 100) : 100;
+      return `
       <tr>
         <td><strong>${c.column}</strong>${c.is_constant ? ' <span class="badge badge-mod">const</span>' : ""}</td>
-        <td><code>${c.dtype}</code></td>
-        <td>${c.non_null.toLocaleString()}</td>
+        <td>${kindBadge}</td>
+        <td>
+          <div class="fill-mini-wrap">
+            <div class="fill-mini-track"><div class="fill-mini-bar" style="width:${fillPct}%"></div></div>
+            <span>${fillPct}%</span>
+          </div>
+        </td>
         <td>${c.unique.toLocaleString()}</td>
         <td>${c.mean_or_mode}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
 }
 
@@ -258,7 +301,19 @@ async function loadActiveDataFrame() {
 function renderTableFrame(columns, rows, pageText) {
   document.getElementById("dfThead").innerHTML = `<tr>${columns.map((c) => `<th>${c}</th>`).join("")}</tr>`;
   document.getElementById("dfTbody").innerHTML = rows
-    .map((r) => `<tr>${columns.map((c) => `<td>${r[c] ?? ""}</td>`).join("")}</tr>`)
+    .map((r) => `<tr>${columns.map((c) => {
+      const val = r[c] ?? "";
+      if (c === "Attrition") {
+        if (val === "Yes") return `<td><span class="badge badge-high">Yes (Left)</span></td>`;
+        if (val === "No") return `<td><span class="badge badge-low">No (Stayed)</span></td>`;
+      }
+      if (c === "OverTime") {
+        if (val === "Yes") return `<td><span class="badge badge-mod">Yes</span></td>`;
+        if (val === "No") return `<td><span class="badge badge-info">No</span></td>`;
+      }
+      if (c === "MonthlyIncome" && typeof val === "number") return `<td><strong>$${val.toLocaleString()}</strong></td>`;
+      return `<td>${val}</td>`;
+    }).join("")}</tr>`)
     .join("");
   document.getElementById("dfPageInfo").textContent = pageText;
 }
@@ -396,22 +451,70 @@ async function handleUploadSuccess(data) {
   document.getElementById("summaryAvgRetention").textContent = `Avg Retention: ${data.avg_retention_pct}%`;
   document.getElementById("top10Container").classList.remove("hidden");
 
+  const top10HoverEl = document.getElementById("top10HoverInsight");
+  const podiumEl = document.getElementById("top10Podium");
+  podiumEl.innerHTML = data.top_10
+    .slice(0, 3)
+    .map(
+      (emp, i) => `
+      <article class="podium-card podium-rank-${i + 1}" data-emp-idx="${i}">
+        <div class="podium-top-row">
+          <div>
+            <span class="podium-rank-badge">#${emp.rank} ${i === 0 ? "URGENT PRIORITY" : "HIGH FLIGHT RISK"}</span>
+            <h3 class="podium-emp-title">Emp #${emp.employee_number} &middot; ${emp.job_role}</h3>
+            <p class="podium-emp-sub">${emp.department}</p>
+          </div>
+          <div class="podium-score-box">
+            <span class="podium-score-val">${emp.attrition_risk_pct}%</span>
+            <span class="podium-score-lbl">Leave Risk</span>
+          </div>
+        </div>
+        <div class="risk-meter-track"><div class="risk-meter-fill" style="width:${emp.attrition_risk_pct}%"></div></div>
+        <div class="podium-stats-row">
+          <span class="podium-stat-chip">$${emp.monthly_income.toLocaleString()}/mo</span>
+          <span class="podium-stat-chip">${emp.distance_from_home} km commute</span>
+          <span class="podium-stat-chip">OverTime: ${emp.over_time}</span>
+          <span class="podium-stat-chip">${emp.years_at_company} yrs here</span>
+        </div>
+        <div class="reason-chips">${emp.top_reasons.map((r) => `<span class="reason-chip">${r}</span>`).join("")}</div>
+        <div class="podium-footer-row">
+          <span class="badge badge-low">Retention: ${emp.retention_pct}%</span>
+          <button class="btn btn-sm btn-primary inspect-emp-btn" data-emp="${emp.employee_number}">Simulate Fix &rarr;</button>
+        </div>
+      </article>`
+    )
+    .join("");
+
   const tbody = document.getElementById("top10Tbody");
   tbody.innerHTML = data.top_10
     .map((emp) => {
       const badgeClass =
         emp.risk_tier === "High Risk" ? "badge-high" : emp.risk_tier === "Moderate Risk" ? "badge-mod" : "badge-low";
+      const rankClass = emp.rank <= 3 ? `rank-${emp.rank}` : "";
       return `
       <tr data-emp-rank="${emp.rank}" data-emp-num="${emp.employee_number}">
-        <td><strong>#${emp.rank}</strong></td>
-        <td><strong>${emp.employee_number}</strong></td>
-        <td>${emp.department}</td>
-        <td>${emp.job_role}</td>
-        <td>$${emp.monthly_income.toLocaleString()}</td>
-        <td>${emp.distance_from_home}</td>
-        <td><span class="badge ${emp.over_time === "Yes" ? "badge-high" : "badge-low"}">${emp.over_time}</span></td>
-        <td>${emp.years_at_company}</td>
-        <td><span class="badge ${badgeClass}">${emp.attrition_risk_pct}% (${emp.risk_tier})</span></td>
+        <td><span class="rank-circle ${rankClass}">${emp.rank}</span></td>
+        <td>
+          <strong>Emp #${emp.employee_number}</strong><br />
+          <small style="color:#475569">${emp.job_role} (${emp.department})</small>
+        </td>
+        <td>
+          <strong>$${emp.monthly_income.toLocaleString()}/mo</strong><br />
+          <small style="color:#475569">${emp.distance_from_home} km travel</small>
+        </td>
+        <td>
+          <span class="badge ${emp.over_time === "Yes" ? "badge-high" : "badge-low"}">OT: ${emp.over_time}</span>
+          <div style="font-size:12px;color:#475569;margin-top:3px">${emp.years_at_company} yrs tenure</div>
+        </td>
+        <td>
+          <div class="risk-meter-wrap">
+            <div class="risk-meter-nums">
+              <span style="color:#dc2626">${emp.attrition_risk_pct}%</span>
+              <span class="badge ${badgeClass}">${emp.risk_tier}</span>
+            </div>
+            <div class="risk-meter-track"><div class="risk-meter-fill" style="width:${emp.attrition_risk_pct}%"></div></div>
+          </div>
+        </td>
         <td><strong>${emp.retention_pct}%</strong></td>
         <td><div class="reason-chips">${emp.top_reasons.map((r) => `<span class="reason-chip">${r}</span>`).join("")}</div></td>
         <td><button class="btn btn-sm btn-primary inspect-emp-btn" data-emp="${emp.employee_number}">Analyze in Tab 2 →</button></td>
@@ -419,17 +522,19 @@ async function handleUploadSuccess(data) {
     })
     .join("");
 
-  const top10HoverEl = document.getElementById("top10HoverInsight");
+  const showEmpInsight = (emp) => {
+    top10HoverEl.classList.add("active-hover");
+    top10HoverEl.innerHTML = `<span class="insight-tag">#${emp.rank} Emp ${emp.employee_number}</span>
+      <span><strong>${emp.job_role}</strong> (${emp.department}) earns $${emp.monthly_income.toLocaleString()}/mo, commutes ${emp.distance_from_home} km, OverTime: <strong>${emp.over_time}</strong> &rarr; <strong>${emp.attrition_risk_pct}% leave risk</strong> driven by ${emp.top_reasons.join(", ")}.</span>`;
+  };
+  podiumEl.querySelectorAll(".podium-card").forEach((card, idx) => {
+    card.addEventListener("mouseenter", () => showEmpInsight(data.top_10[idx]));
+  });
   tbody.querySelectorAll("tr").forEach((tr, idx) => {
-    const emp = data.top_10[idx];
-    tr.addEventListener("mouseenter", () => {
-      top10HoverEl.classList.add("active-hover");
-      top10HoverEl.innerHTML = `<span class="insight-tag">#${emp.rank} Emp ${emp.employee_number}</span>
-        <span><strong>${emp.job_role}</strong> (${emp.department}) earns $${emp.monthly_income.toLocaleString()}/mo, commutes ${emp.distance_from_home} km, OverTime: <strong>${emp.over_time}</strong> &rarr; <strong>${emp.attrition_risk_pct}% leave risk</strong> driven by ${emp.top_reasons.join(", ")}.</span>`;
-    });
+    tr.addEventListener("mouseenter", () => showEmpInsight(data.top_10[idx]));
   });
 
-  tbody.querySelectorAll(".inspect-emp-btn").forEach((btn) => {
+  document.getElementById("top10Container").querySelectorAll(".inspect-emp-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       loadEmployeeIntoTab2(btn.dataset.emp);
       switchTab("tab2");
@@ -480,44 +585,103 @@ function attachHoverInference(plotId, boxId, defaultMsg, resolver) {
   setCursorBox(boxId, "Cursor", defaultMsg, false);
 }
 
-/* ==================== 13 MODELS TABLE & CHARTS ==================== */
+/* ==================== 13 MODELS ARENA & TABLE ==================== */
+let ACTIVE_MODEL_FILTER = "All";
+
 function renderModelsTable(report) {
   document.getElementById("splitSummary").textContent = `${report.train_size} train / ${report.test_size} test`;
-  const tbody = document.getElementById("modelsTbody");
-  tbody.innerHTML = report.models
+
+  // Top 3 Champion Arena Cards
+  const top3 = report.models.slice(0, 3);
+  document.getElementById("championModelsStrip").innerHTML = top3
     .map((m, idx) => {
-      const typeBadge = m.type === "Classification" ? "badge-cls" : "badge-reg";
+      const crown = idx === 0 ? "#1 CHAMPION" : idx === 1 ? "#2 RUNNER-UP" : "#3 CONTENDER";
       return `
-      <tr class="${idx === 0 ? "best-row" : ""}">
-        <td>${idx + 1}</td>
-        <td>${m.model}${idx === 0 ? ' <span class="badge badge-info">Best</span>' : ""}</td>
-        <td><span class="badge ${typeBadge}">${m.type}</span></td>
-        <td>${(m.accuracy * 100).toFixed(2)}%</td>
-        <td>${(m.precision * 100).toFixed(2)}%</td>
-        <td>${(m.recall * 100).toFixed(2)}%</td>
-        <td>${(m.specificity * 100).toFixed(2)}%</td>
-        <td>${m.f1_score.toFixed(4)}</td>
-        <td><strong>${m.roc_auc.toFixed(4)}</strong></td>
-        <td>${m.r2_score.toFixed(4)}</td>
-        <td>${m.mae.toFixed(4)}</td>
-        <td>${m.rmse.toFixed(4)}</td>
-      </tr>`;
+      <article class="arena-card ${idx === 0 ? "arena-champion" : ""}">
+        <div class="arena-head">
+          <span class="arena-rank-pill">${crown}</span>
+          <span class="badge ${m.type === "Classification" ? "badge-cls" : "badge-reg"}">${m.type}</span>
+        </div>
+        <h3 class="arena-title">${m.model}</h3>
+        <div class="arena-metrics-mini">
+          <div class="arena-metric-box"><span>ROC-AUC</span><strong>${m.roc_auc.toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>F1 Score</span><strong>${m.f1_score.toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>Accuracy</span><strong>${(m.accuracy * 100).toFixed(1)}%</strong></div>
+        </div>
+        <p class="arena-note">Catches ${(m.recall * 100).toFixed(1)}% of actual exits &middot; RMSE ${m.rmse.toFixed(4)}</p>
+      </article>`;
     })
     .join("");
 
-  const modelHoverEl = document.getElementById("modelsHoverInsight");
-  tbody.querySelectorAll("tr").forEach((tr, idx) => {
-    const m = report.models[idx];
-    tr.addEventListener("mouseenter", () => {
-      modelHoverEl.classList.add("active-hover");
-      const catchNote =
-        m.recall >= 0.6
-          ? `catches ${(m.recall * 100).toFixed(1)}% of actual leavers (high recall)`
-          : `is conservative on alerts (${(m.precision * 100).toFixed(1)}% precision, ${(m.specificity * 100).toFixed(1)}% specificity)`;
-      modelHoverEl.innerHTML = `<span class="insight-tag">Rank #${idx + 1}</span>
-        <span><strong>${m.model}</strong> ranks #${idx + 1} with <strong>${m.roc_auc.toFixed(4)} ROC-AUC</strong> (${(m.accuracy * 100).toFixed(2)}% accuracy, ${m.rmse.toFixed(4)} RMSE) — it ${catchNote}.</span>`;
+  const drawRows = () => {
+    const filtered = report.models
+      .map((m, globalIdx) => ({ m, globalRank: globalIdx + 1 }))
+      .filter((item) => ACTIVE_MODEL_FILTER === "All" || item.m.type === ACTIVE_MODEL_FILTER);
+
+    const tbody = document.getElementById("modelsTbody");
+    tbody.innerHTML = filtered
+      .map(({ m, globalRank }) => {
+        const typeBadge = m.type === "Classification" ? "badge-cls" : "badge-reg";
+        const rankClass = globalRank <= 3 ? `rank-${globalRank}` : "";
+        const aucPct = Math.max(5, Math.min(100, Math.round(m.roc_auc * 100)));
+        const f1Pct = Math.max(4, Math.min(100, Math.round(m.f1_score * 100)));
+        return `
+        <tr class="${globalRank === 1 ? "best-row" : ""}" data-rank="${globalRank}">
+          <td><span class="rank-circle ${rankClass}">${globalRank}</span></td>
+          <td><strong>${m.model}</strong>${globalRank === 1 ? ' <span class="badge badge-info">Best</span>' : ""}</td>
+          <td><span class="badge ${typeBadge}">${m.type}</span></td>
+          <td>${(m.accuracy * 100).toFixed(2)}%</td>
+          <td>${(m.precision * 100).toFixed(2)}%</td>
+          <td>${(m.recall * 100).toFixed(2)}%</td>
+          <td>${(m.specificity * 100).toFixed(2)}%</td>
+          <td>
+            <div class="inline-score-cell">
+              <span><strong>${m.f1_score.toFixed(4)}</strong></span>
+              <div class="score-mini-bar"><div class="score-mini-fill fill-f1" style="width:${f1Pct}%"></div></div>
+            </div>
+          </td>
+          <td>
+            <div class="inline-score-cell">
+              <span><strong>${m.roc_auc.toFixed(4)}</strong></span>
+              <div class="score-mini-bar"><div class="score-mini-fill" style="width:${aucPct}%"></div></div>
+            </div>
+          </td>
+          <td>
+            <span style="font-size:12.5px">R² ${m.r2_score.toFixed(3)}</span><br />
+            <small style="color:#475569">MAE ${m.mae.toFixed(3)} &middot; RMSE ${m.rmse.toFixed(3)}</small>
+          </td>
+        </tr>`;
+      })
+      .join("");
+
+    const modelHoverEl = document.getElementById("modelsHoverInsight");
+    tbody.querySelectorAll("tr").forEach((tr) => {
+      const rank = Number(tr.dataset.rank);
+      const m = report.models[rank - 1];
+      tr.addEventListener("mouseenter", () => {
+        modelHoverEl.classList.add("active-hover");
+        const catchNote =
+          m.recall >= 0.6
+            ? `catches ${(m.recall * 100).toFixed(1)}% of actual leavers (high recall)`
+            : `is conservative on alerts (${(m.precision * 100).toFixed(1)}% precision, ${(m.specificity * 100).toFixed(1)}% specificity)`;
+        modelHoverEl.innerHTML = `<span class="insight-tag">Rank #${rank}</span>
+          <span><strong>${m.model}</strong> ranks #${rank} with <strong>${m.roc_auc.toFixed(4)} ROC-AUC</strong> (${(m.accuracy * 100).toFixed(2)}% accuracy, ${m.rmse.toFixed(4)} RMSE) — it ${catchNote}.</span>`;
+      });
     });
+  };
+
+  document.querySelectorAll("#modelFilterPills .filter-pill").forEach((pill) => {
+    pill.classList.toggle("active", pill.dataset.filter === ACTIVE_MODEL_FILTER);
+    pill.onclick = () => {
+      ACTIVE_MODEL_FILTER = pill.dataset.filter;
+      document.querySelectorAll("#modelFilterPills .filter-pill").forEach((p) =>
+        p.classList.toggle("active", p.dataset.filter === ACTIVE_MODEL_FILTER)
+      );
+      drawRows();
+    };
   });
+
+  drawRows();
 
   const layoutBase = { margin: { t: 42, b: 95, l: 52, r: 16 }, font: { family: "Inter, sans-serif", size: 11 } };
 
@@ -987,31 +1151,88 @@ function renderAllEDACharts(eda, info) {
 }
 
 /* ==================== TAB 2 REAL-TIME SIMULATOR ==================== */
+const SLIDER_FIELDS = new Set([
+  "MonthlyIncome", "DistanceFromHome", "YearsAtCompany", "Age",
+  "PercentSalaryHike", "JobLevel", "StockOptionLevel", "TotalWorkingYears",
+]);
+const PILL_CATEGORICALS = new Set(["OverTime", "Gender", "MaritalStatus", "BusinessTravel"]);
+
 function buildTab2Form() {
   const defaults = OVERVIEW.benchmarks.defaults;
   const catOpts = OVERVIEW.benchmarks.categorical_options;
   const ordLabels = OVERVIEW.ordinal_labels;
+  const numRanges = OVERVIEW.benchmarks.numeric_ranges || {};
 
   Object.entries(FORM_GROUPS).forEach(([containerId, fields]) => {
     const container = document.getElementById(containerId);
     container.innerHTML = fields
       .map((f) => {
         if (f.type === "select") {
-          const opts = (catOpts[f.key] || [])
-            .map((o) => `<option value="${o}">${o}</option>`)
-            .join("");
-          return `<div class="field"><label for="inp_${f.key}">${f.label}</label><select id="inp_${f.key}" data-key="${f.key}">${opts}</select></div>`;
+          const opts = catOpts[f.key] || [];
+          if (PILL_CATEGORICALS.has(f.key) && opts.length > 0 && opts.length <= 4) {
+            const buttons = opts
+              .map((o) => {
+                const display = o.replaceAll("_", " ");
+                const extraCls = f.key === "OverTime" && o === "Yes" ? "pill-danger-active" : "";
+                return `<button type="button" class="seg-pill ${extraCls}" data-seg-for="${f.key}" data-val="${o}">${display}</button>`;
+              })
+              .join("");
+            return `<div class="field ${opts.length >= 3 ? "field-wide" : ""}"><label>${f.label}</label><input type="hidden" id="inp_${f.key}" data-key="${f.key}" /><div class="seg-group">${buttons}</div></div>`;
+          }
+          const optHtml = opts.map((o) => `<option value="${o}">${o}</option>`).join("");
+          return `<div class="field"><label for="inp_${f.key}">${f.label}</label><select id="inp_${f.key}" data-key="${f.key}">${optHtml}</select></div>`;
         }
         if (f.type === "ordinal") {
           const map = ordLabels[f.key] || {};
-          const opts = Object.entries(map)
-            .map(([k, v]) => `<option value="${k}">${k} — ${v}</option>`)
+          const buttons = Object.entries(map)
+            .map(([k, v]) => `<button type="button" class="seg-pill" data-seg-for="${f.key}" data-val="${k}">${k} &middot; ${v}</button>`)
             .join("");
-          return `<div class="field"><label for="inp_${f.key}">${f.label}</label><select id="inp_${f.key}" data-key="${f.key}">${opts}</select></div>`;
+          return `<div class="field ${Object.keys(map).length >= 5 && containerId !== "groupSatisfaction" ? "field-wide" : ""}"><label>${f.label}</label><input type="hidden" id="inp_${f.key}" data-key="${f.key}" /><div class="seg-group">${buttons}</div></div>`;
+        }
+        if (SLIDER_FIELDS.has(f.key)) {
+          const rng = numRanges[f.key] || {};
+          const sMin = rng.min !== undefined ? rng.min : f.min;
+          const sMax = rng.max !== undefined ? Math.max(f.max, rng.max) : f.max;
+          const step = f.key === "MonthlyIncome" ? 100 : 1;
+          return `<div class="field">
+            <label for="inp_${f.key}">${f.label}</label>
+            <div class="slider-input-wrap">
+              <input type="range" class="field-slider" data-slider-for="${f.key}" min="${sMin}" max="${sMax}" step="${step}" />
+              <input type="number" id="inp_${f.key}" data-key="${f.key}" min="${sMin}" max="${sMax}" />
+            </div>
+          </div>`;
         }
         return `<div class="field"><label for="inp_${f.key}">${f.label}</label><input type="number" id="inp_${f.key}" data-key="${f.key}" min="${f.min}" max="${f.max}" /></div>`;
       })
       .join("");
+  });
+
+  // Wire segmented pill clicks -> update hidden input + active class + trigger prediction
+  document.querySelectorAll("#predictForm .seg-pill").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const key = btn.dataset.segFor;
+      const hidden = document.getElementById(`inp_${key}`);
+      if (hidden) hidden.value = btn.dataset.val;
+      document.querySelectorAll(`#predictForm .seg-pill[data-seg-for="${key}"]`).forEach((b) =>
+        b.classList.toggle("active", b === btn)
+      );
+      schedulePrediction();
+    });
+  });
+
+  // Wire range sliders bidirectionally with number inputs
+  document.querySelectorAll("#predictForm .field-slider").forEach((slider) => {
+    const key = slider.dataset.sliderFor;
+    const numEl = document.getElementById(`inp_${key}`);
+    slider.addEventListener("input", () => {
+      if (numEl) numEl.value = slider.value;
+      schedulePrediction();
+    });
+    if (numEl) {
+      numEl.addEventListener("input", () => {
+        slider.value = numEl.value;
+      });
+    }
   });
 
   setFormValues(defaults);
@@ -1021,6 +1242,26 @@ function buildTab2Form() {
   formEl.removeEventListener("change", schedulePrediction);
   formEl.addEventListener("input", schedulePrediction);
   formEl.addEventListener("change", schedulePrediction);
+
+  // Wire 1-click Archetype Scenario Pills
+  document.querySelectorAll(".scenario-pill").forEach((pill) => {
+    pill.onclick = () => {
+      const def = OVERVIEW.benchmarks.defaults;
+      const peerRoles = OVERVIEW.benchmarks.categorical_options.JobRole || [];
+      const scenarios = {
+        healthy: { ...def, MonthlyIncome: Math.max(def.MonthlyIncome, 8500), OverTime: "No", DistanceFromHome: 4, YearsAtCompany: 7, JobSatisfaction: 4, EnvironmentSatisfaction: 4, WorkLifeBalance: 3, StockOptionLevel: 2 },
+        overtime_commute: { ...def, OverTime: "Yes", DistanceFromHome: 28, BusinessTravel: "Travel_Frequently", WorkLifeBalance: 1, JobSatisfaction: 2, YearsAtCompany: 2 },
+        underpaid_rookie: { ...def, Age: 24, MaritalStatus: "Single", JobLevel: 1, MonthlyIncome: 2200, PercentSalaryHike: 11, StockOptionLevel: 0, YearsAtCompany: 1, TotalWorkingYears: 2, OverTime: "Yes", JobSatisfaction: 1, EnvironmentSatisfaction: 1 },
+        stalled_vet: { ...def, JobRole: peerRoles[0] || def.JobRole, YearsAtCompany: 8, YearsSinceLastPromotion: 7, MonthlyIncome: Math.round(def.MonthlyIncome * 0.75), NumCompaniesWorked: 5, JobSatisfaction: 2, StockOptionLevel: 0 },
+      };
+      const chosen = scenarios[pill.dataset.scenario];
+      if (chosen) {
+        document.getElementById("employeePresetSelect").value = "";
+        setFormValues(chosen);
+        runIndividualPrediction();
+      }
+    };
+  });
 
   document.getElementById("btnResetDefaults").onclick = () => {
     document.getElementById("employeePresetSelect").value = "";
@@ -1036,6 +1277,12 @@ function setFormValues(vals) {
   Object.entries(vals).forEach(([k, v]) => {
     const el = document.getElementById(`inp_${k}`);
     if (el) el.value = v;
+    const slider = document.querySelector(`#predictForm .field-slider[data-slider-for="${k}"]`);
+    if (slider) slider.value = v;
+    const pills = document.querySelectorAll(`#predictForm .seg-pill[data-seg-for="${k}"]`);
+    if (pills.length) {
+      pills.forEach((p) => p.classList.toggle("active", String(p.dataset.val) === String(v)));
+    }
   });
 }
 
@@ -1043,8 +1290,7 @@ function collectFormValues() {
   const payload = {};
   document.querySelectorAll("#predictForm [data-key]").forEach((el) => {
     const key = el.dataset.key;
-    payload[key] = el.tagName === "INPUT" && el.type === "number" ? Number(el.value) : el.value;
-    if (OVERVIEW.ordinal_labels[key]) payload[key] = Number(el.value);
+    payload[key] = (el.type === "number" || OVERVIEW.ordinal_labels[key]) ? Number(el.value) : el.value;
   });
   return payload;
 }
