@@ -75,9 +75,13 @@ def build_pages_bundle() -> None:
     html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
     html = (
         html.replace('href="/static/styles.css"', 'href="styles.css"')
+        .replace('href="static/styles.css"', 'href="styles.css"')
         .replace('src="/static/client_engine.js"', 'src="client_engine.js"')
+        .replace('src="static/client_engine.js"', 'src="client_engine.js"')
         .replace('src="/static/app.js"', 'src="app.js"')
+        .replace('src="static/app.js"', 'src="app.js"')
         .replace('href="/api/sample-excel"', 'href="data/sample_employees.xlsx"')
+        .replace('href="api/sample-excel"', 'href="data/sample_employees.xlsx"')
     )
     (DOCS_DIR / "index.html").write_text(html, encoding="utf-8")
     (DOCS_DIR / ".nojekyll").write_text("", encoding="utf-8")

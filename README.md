@@ -10,7 +10,11 @@ An end-to-end machine learning web application and Google Colab notebook built s
 
 ## Live Website & Google Colab Notebook
 - **Live Always-On Website (GitHub Pages — no local setup required):** [https://rdx011008.github.io/employee-attrition-retention-predictor/](https://rdx011008.github.io/employee-attrition-retention-predictor/)
-- **Open directly in Google Colab:** [Employee_Attrition_Classification_Regression.ipynb](https://colab.research.google.com/github/RDX011008/employee-attrition-retention-predictor/blob/main/notebooks/Employee_Attrition_Classification_Regression.ipynb)
+- **Open directly in Google Colab (Launches Live Web App + Interactive Plotly & `ipywidgets` Workbench):** [Employee_Attrition_Classification_Regression.ipynb](https://colab.research.google.com/github/RDX011008/employee-attrition-retention-predictor/blob/main/notebooks/Employee_Attrition_Classification_Regression.ipynb)
+
+### What Runs Inside Google Colab
+1. **Live Website inside Colab**: Boots the FastAPI backend (`app.py`) on Colab and opens the complete two-tab TalentGuard website both inline inside the notebook cell and in a dedicated browser tab via Colab's HTTPS proxy.
+2. **Interactive Python Workbench**: Includes 1M+ row safe loading (`baseline`, `sample_excel`, `extended_5000`, `colab_upload`, or Drive paths), 4-tile Schema Health cards, interactive cursor-hover Plotly EDA + automatic storytelling insights, 13-Model Champion Arena + ROC curves, styled Top 3 Podium + Top 10 Risk Meter table, and a real-time `ipywidgets` Tab 2 Retention Simulator with live gauge dial.
 
 ---
 

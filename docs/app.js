@@ -77,7 +77,7 @@ async function init() {
     OVERVIEW = await window.TalentGuardClient.getOverview();
   } else {
     try {
-      const res = await fetch("/api/overview");
+      const res = await fetch("api/overview");
       const contentType = res.headers.get("content-type") || "";
       if (!res.ok || !contentType.includes("application/json")) throw new Error("No API");
       OVERVIEW = await res.json();
@@ -286,7 +286,7 @@ async function loadActiveDataFrame() {
   } else {
     const q = encodeURIComponent(rawSearch);
     const attr = encodeURIComponent(rawAttr);
-    const res = await fetch(`/api/dataframe?page=${DF_PAGE}&page_size=12&search=${q}&attrition=${attr}`);
+    const res = await fetch(`api/dataframe?page=${DF_PAGE}&page_size=12&search=${q}&attrition=${attr}`);
     data = await res.json();
   }
   const maxPage = Math.max(1, Math.ceil(data.total / data.page_size));
@@ -360,8 +360,13 @@ function setupUploadEvents() {
       if (USE_STATIC_ENGINE && window.TalentGuardClient) {
         data = await window.TalentGuardClient.analyzeSampleExcel(updateTrainingProgress);
       } else {
-        const res = await fetch("/api/analyze-sample-excel", { method: "POST" });
-        data = await res.json();
+        const res = await fetch("api/analyze-sample-excel", { method: "POST" });
+        const rawText = await res.text();
+        try {
+          data = JSON.parse(rawText);
+        } catch (_) {
+          throw new Error(`HTTP ${res.status}: Sample analysis failed (${rawText.slice(0, 120)})`);
+        }
         if (!res.ok) throw new Error(data.detail || "Sample analysis failed");
       }
       hideTrainingLoader(true);
@@ -377,7 +382,7 @@ function setupUploadEvents() {
     const base =
       USE_STATIC_ENGINE && window.TalentGuardClient
         ? await window.TalentGuardClient.resetBaseline()
-        : await (await fetch("/api/reset-baseline", { method: "POST" })).json();
+        : await (await fetch("api/reset-baseline", { method: "POST" })).json();
     OVERVIEW = base;
     UPLOADED_RESULT = null;
     DF_PAGE = 1;
@@ -404,8 +409,17 @@ async function uploadExcelFile(file) {
     } else {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/upload-excel", { method: "POST", body: fd });
-      data = await res.json();
+      const res = await fetch("api/upload-excel", { method: "POST", body: fd });
+      const rawText = await res.text();
+      try {
+        data = JSON.parse(rawText);
+      } catch (_) {
+        const proxyHint =
+          res.status === 413
+            ? "Upload too large for Colab/proxy HTTP limit—load larger files directly in Colab Section 2 or local uvicorn."
+            : `HTTP ${res.status}: Server returned non-JSON response.`;
+        throw new Error(proxyHint);
+      }
       if (!res.ok) throw new Error(data.detail || "Upload failed");
     }
     hideTrainingLoader(true);
@@ -1306,7 +1320,7 @@ async function runIndividualPrediction() {
   if (USE_STATIC_ENGINE && window.TalentGuardClient) {
     data = await window.TalentGuardClient.predict(attributes);
   } else {
-    const res = await fetch("/api/predict", {
+    const res = await fetch("api/predict", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ attributes }),

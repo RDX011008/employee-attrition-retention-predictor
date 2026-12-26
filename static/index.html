@@ -9,7 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css" />
+  <link rel="stylesheet" href="static/styles.css" />
 </head>
 <body>
   <!-- ==================== LANDING NAVBAR ==================== -->
@@ -198,7 +198,7 @@
             <p>Start right here. Dropping a new file updates <strong>Data Info</strong>, <strong>EDA stories</strong>, all <strong>13 models</strong>, and your <strong>Top 10 risk list</strong>.</p>
           </div>
           <div class="header-actions">
-            <a href="/api/sample-excel" class="btn btn-outline" download>Download Sample Excel</a>
+            <a href="api/sample-excel" class="btn btn-outline" download>Download Sample Excel</a>
             <button id="btnRunSample" class="btn btn-secondary">Load &amp; Retrain on Sample Excel</button>
             <button id="btnResetBaseline" class="btn btn-outline hidden">Reset Baseline (1,470)</button>
           </div>
@@ -729,7 +729,7 @@
     <p class="footer-copy">Built around the 35-attribute HR dataset for interactive EDA, 13-model benchmarking, and live retention simulation.</p>
   </footer>
 
-  <script src="/static/client_engine.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="static/client_engine.js"></script>
+  <script src="static/app.js"></script>
 </body>
 </html>
