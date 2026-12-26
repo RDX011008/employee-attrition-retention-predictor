@@ -517,7 +517,7 @@ async function handleUploadSuccess(data) {
         </td>
         <td><strong>${emp.retention_pct}%</strong></td>
         <td><div class="reason-chips">${emp.top_reasons.map((r) => `<span class="reason-chip">${r}</span>`).join("")}</div></td>
-        <td><button class="btn btn-sm btn-primary inspect-emp-btn" data-emp="${emp.employee_number}">Analyze in Tab 2 →</button></td>
+        <td><button class="btn btn-sm btn-primary inspect-emp-btn" data-emp="${emp.employee_number}">Analyze</button></td>
       </tr>`;
     })
     .join("");
