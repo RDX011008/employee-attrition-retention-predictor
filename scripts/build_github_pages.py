@@ -68,7 +68,7 @@ def build_pages_bundle() -> None:
     (DOCS_DIR / "data").mkdir(parents=True, exist_ok=True)
 
     # 1. Copy CSS and JS assets directly
-    for asset in ("styles.css", "app.js", "client_engine.js"):
+    for asset in ("styles.css", "app.js", "client_engine.js", "ml_worker.js"):
         shutil.copy2(STATIC_DIR / asset, DOCS_DIR / asset)
 
     # 2. Rewrite paths in index.html for GitHub Pages relative serving

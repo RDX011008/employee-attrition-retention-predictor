@@ -271,7 +271,10 @@ function setupUploadEvents() {
   });
   dropZone.addEventListener("click", () => fileInput.click());
   fileInput.addEventListener("change", (e) => {
-    if (e.target.files[0]) uploadExcelFile(e.target.files[0]);
+    if (e.target.files[0]) {
+      uploadExcelFile(e.target.files[0]);
+      e.target.value = "";
+    }
   });
 
   ["dragenter", "dragover"].forEach((ev) =>
@@ -383,9 +386,9 @@ async function handleUploadSuccess(data) {
   DF_PAGE = 1;
   await loadActiveDataFrame();
 
-  document.getElementById("summaryScanned").textContent = `${data.total_employees} Employees Scanned`;
-  document.getElementById("summaryHighRisk").textContent = `${data.high_risk_count} High Risk`;
-  document.getElementById("summaryModRisk").textContent = `${data.moderate_risk_count} Moderate Risk`;
+  document.getElementById("summaryScanned").textContent = `${data.total_employees.toLocaleString()} Employees Scanned`;
+  document.getElementById("summaryHighRisk").textContent = `${data.high_risk_count.toLocaleString()} High Risk`;
+  document.getElementById("summaryModRisk").textContent = `${data.moderate_risk_count.toLocaleString()} Moderate Risk`;
   document.getElementById("summaryAvgRetention").textContent = `Avg Retention: ${data.avg_retention_pct}%`;
   document.getElementById("top10Container").classList.remove("hidden");
 
@@ -432,7 +435,7 @@ async function handleUploadSuccess(data) {
   buildTab2Form();
   const sel = document.getElementById("employeePresetSelect");
   sel.innerHTML =
-    `<option value="">— Select an employee from ${data.filename} (${data.all_scored.length} total) —</option>` +
+    `<option value="">— Quick-load from Top ${data.all_scored.length} highest-risk (${data.total_employees.toLocaleString()} total in ${data.filename}) —</option>` +
     data.all_scored
       .map(
         (e) =>

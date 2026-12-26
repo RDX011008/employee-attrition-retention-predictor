@@ -83,18 +83,18 @@ def get_13_models() -> list[tuple[str, str, Any]]:
     """Return 13 Classification & Regression models tuned for fast dynamic execution."""
     return [
         ("Logistic Regression", "Classification", LogisticRegression(max_iter=1500, class_weight="balanced", random_state=42)),
-        ("Random Forest Classifier", "Classification", RandomForestClassifier(n_estimators=120, class_weight="balanced", random_state=42)),
+        ("Random Forest Classifier", "Classification", RandomForestClassifier(n_estimators=120, class_weight="balanced", n_jobs=-1, random_state=42)),
         ("Gradient Boosting Classifier", "Classification", GradientBoostingClassifier(n_estimators=120, learning_rate=0.07, random_state=42)),
-        ("XGBoost Classifier", "Classification", XGBClassifier(n_estimators=120, learning_rate=0.07, max_depth=4, eval_metric="logloss", random_state=42)),
-        ("Extra Trees Classifier", "Classification", ExtraTreesClassifier(n_estimators=120, class_weight="balanced", random_state=42)),
+        ("XGBoost Classifier", "Classification", XGBClassifier(n_estimators=120, learning_rate=0.07, max_depth=4, eval_metric="logloss", n_jobs=-1, random_state=42)),
+        ("Extra Trees Classifier", "Classification", ExtraTreesClassifier(n_estimators=120, class_weight="balanced", n_jobs=-1, random_state=42)),
         ("AdaBoost Classifier", "Classification", AdaBoostClassifier(n_estimators=100, learning_rate=0.5, random_state=42)),
         ("Decision Tree Classifier", "Classification", DecisionTreeClassifier(max_depth=6, class_weight="balanced", random_state=42)),
         ("Support Vector Classifier (SVC)", "Classification", SVC(kernel="rbf", C=1.5, probability=True, class_weight="balanced", random_state=42)),
-        ("K-Nearest Neighbors (KNN)", "Classification", KNeighborsClassifier(n_neighbors=7)),
+        ("K-Nearest Neighbors (KNN)", "Classification", KNeighborsClassifier(n_neighbors=7, n_jobs=-1)),
         ("Gaussian Naive Bayes", "Classification", GaussianNB()),
         ("Linear Regression", "Regression", LinearRegression()),
         ("Ridge Regression", "Regression", Ridge(alpha=10.0, random_state=42)),
-        ("Random Forest Regressor", "Regression", RandomForestRegressor(n_estimators=120, max_depth=10, random_state=42)),
+        ("Random Forest Regressor", "Regression", RandomForestRegressor(n_estimators=120, max_depth=10, n_jobs=-1, random_state=42)),
     ]
 
 
@@ -249,8 +249,15 @@ def train_and_evaluate_dataset(
     work, missing_cols = align_model_dataframe(df, fallback_defaults)
     X = work[ALL_MODEL_FEATURES].copy()
 
+    # For large datasets (>3,500 rows), run 13-model benchmark on a stratified 3,500-row slice
+    # so O(n^2) learners like RBF-SVC finish cleanly while keeping full-dataset EDA and scoring.
+    if len(X) > 3500:
+        X_bench, _, y_bench, _ = train_test_split(X, y, train_size=3500, stratify=y, random_state=42)
+    else:
+        X_bench, y_bench = X, y
+
     X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=0.20, stratify=y, random_state=42
+        X_bench, y_bench, test_size=0.20, stratify=y_bench, random_state=42
     )
 
     metrics_list: list[dict[str, Any]] = []
@@ -269,7 +276,14 @@ def train_and_evaluate_dataset(
 
     best_estimator = dict((n, est) for n, _, est in get_13_models())[best_model_name]
     prod_pipeline = Pipeline([("preprocessor", build_preprocessor()), ("model", best_estimator)])
-    prod_pipeline.fit(X, y)
+    if len(X) > 6000 and best_model_name in ("Support Vector Classifier (SVC)", "K-Nearest Neighbors (KNN)"):
+        X_fit, _, y_fit, _ = train_test_split(X, y, train_size=4000, stratify=y, random_state=42)
+        prod_pipeline.fit(X_fit, y_fit)
+    elif len(X) > 12000:
+        X_fit, _, y_fit, _ = train_test_split(X, y, train_size=10000, stratify=y, random_state=42)
+        prod_pipeline.fit(X_fit, y_fit)
+    else:
+        prod_pipeline.fit(X, y)
 
     lr_prod = Pipeline(
         [

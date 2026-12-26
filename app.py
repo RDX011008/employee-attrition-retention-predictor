@@ -133,15 +133,22 @@ def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str
         df_for_scoring = df
 
     defaults = STATE["benchmarks"]["defaults"]
-    records = df_for_scoring.to_dict(orient="records")
-    feature_df = prepare_feature_frame(records, defaults)
-    probs = _predict_probabilities(feature_df)
+    aligned_score_df, _ = align_model_dataframe(df_for_scoring, defaults)
+    probs = _predict_probabilities(aligned_score_df[ALL_MODEL_FEATURES])
 
+    total_employees = int(len(df_for_scoring))
+    high_risk_count = int(np.sum(probs >= 0.55))
+    mod_risk_count = int(np.sum((probs >= 0.30) & (probs < 0.55)))
+    avg_retention = round(float(np.mean((1.0 - probs) * 100.0)), 2) if total_employees else 0.0
+
+    # Score full reason details only for the top 100 highest-risk employees so 20k+ datasets stay fast
+    top_indices = np.argsort(-probs)[:100]
     scored_rows = []
-    for idx, (rec, prob) in enumerate(zip(records, probs)):
-        prob_f = float(prob)
+    for rank_idx, orig_idx in enumerate(top_indices, start=1):
+        rec = df_for_scoring.iloc[int(orig_idx)].to_dict()
+        prob_f = float(probs[int(orig_idx)])
         analysis = analyze_reasons(rec, STATE["benchmarks"], prob_f)
-        emp_id = rec.get(ID_COL, idx + 1)
+        emp_id = rec.get(ID_COL, int(orig_idx) + 1)
         try:
             emp_id = int(emp_id)
         except (TypeError, ValueError):
@@ -160,7 +167,7 @@ def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str
 
         scored_rows.append(
             {
-                "rank": 0,
+                "rank": rank_idx,
                 "employee_number": emp_id,
                 "department": str(rec.get("Department", defaults["Department"])),
                 "job_role": str(rec.get("JobRole", defaults["JobRole"])),
@@ -184,21 +191,14 @@ def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str
             }
         )
 
-    scored_rows.sort(key=lambda r: r["attrition_risk_pct"], reverse=True)
-    for i, row in enumerate(scored_rows, start=1):
-        row["rank"] = i
-
     top_10 = scored_rows[:10]
-    high_risk_count = sum(1 for r in scored_rows if r["risk_tier"] == "High Risk")
-    mod_risk_count = sum(1 for r in scored_rows if r["risk_tier"] == "Moderate Risk")
-    avg_retention = round(sum(r["retention_pct"] for r in scored_rows) / max(len(scored_rows), 1), 2)
 
     return {
         "filename": filename,
         "retrained": retrained,
         "retrain_note": retrain_note,
         "best_model_name": STATE["best_model_name"],
-        "total_employees": len(scored_rows),
+        "total_employees": total_employees,
         "high_risk_count": high_risk_count,
         "moderate_risk_count": mod_risk_count,
         "avg_retention_pct": avg_retention,
