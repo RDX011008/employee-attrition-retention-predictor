@@ -34,9 +34,38 @@ from src.train_models import (
 )
 
 CUSTOM_CSS = """
-.gradio-container {
+:root, .dark, body.dark {
+  --body-background-fill: #f4f7fb !important;
+  --background-fill-primary: #ffffff !important;
+  --background-fill-secondary: #f8fafc !important;
+  --block-background-fill: #ffffff !important;
+  --block-border-color: #dbe3ee !important;
+  --block-label-background-fill: #eff6ff !important;
+  --block-label-text-color: #1e3a8a !important;
+  --block-title-text-color: #0f172a !important;
+  --body-text-color: #0f172a !important;
+  --body-text-color-subdued: #334155 !important;
+  --table-even-background-fill: #ffffff !important;
+  --table-odd-background-fill: #f8fafc !important;
+  --table-border-color: #e2e8f0 !important;
+  --table-row-focus: #eff6ff !important;
+  --table-text-color: #0f172a !important;
+  --input-background-fill: #ffffff !important;
+  --checkbox-background-color: #ffffff !important;
+  --checkbox-label-background-fill: #f8fafc !important;
+  --checkbox-label-text-color: #0f172a !important;
+  --button-secondary-background-fill: #f1f5f9 !important;
+  --button-secondary-text-color: #0f172a !important;
+  color-scheme: light !important;
+}
+body, .gradio-container {
+  background: #f4f7fb !important;
+  color: #0f172a !important;
   max-width: 1440px !important;
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+}
+.tg-hero strong, .tg-hero b {
+  color: #ffffff !important;
 }
 .tg-hero {
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #1d4ed8 100%);
@@ -90,7 +119,7 @@ CUSTOM_CSS = """
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: #64748b;
+  color: #334155;
 }
 .tg-kpi-val {
   font-size: 22px;
@@ -101,7 +130,7 @@ CUSTOM_CSS = """
 }
 .tg-kpi-sub {
   font-size: 14px;
-  color: #475569;
+  color: #1e293b;
   margin-top: 3px;
 }
 .tg-alert {
@@ -129,12 +158,12 @@ CUSTOM_CSS = """
   margin: 14px 0 6px;
   font-size: 19px;
   font-weight: 800;
-  color: var(--body-text-color, #0f172a) !important;
+  color: #0f172a !important;
 }
 .tg-section-sub {
   margin: 0 0 10px;
   font-size: 14.5px;
-  color: var(--body-text-color-subdued, #475569) !important;
+  color: #334155 !important;
 }
 .tg-kpi-card b,
 .tg-kpi-card strong,
@@ -143,7 +172,9 @@ CUSTOM_CSS = """
 .tg-story-box li,
 .tg-light-card b,
 .tg-light-card strong,
-.tg-light-card th {
+.tg-light-card th,
+.tg-light-card td,
+.tg-light-card li {
   color: #0f172a;
 }
 """
@@ -476,7 +507,7 @@ def _render_top10_html(state: dict[str, Any]) -> str:
         <span style="background:#fef3c7;color:#b45309;padding:5px 12px;border-radius:999px;font-size:13.5px;font-weight:700">{state['moderate_risk_count']:,} Moderate Risk</span>
         <span style="background:#ecfdf5;color:#047857;padding:5px 12px;border-radius:999px;font-size:13.5px;font-weight:700">Avg Retention: {state['avg_retention_pct']}%</span>
       </div>
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-bottom:14px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-bottom:14px">
         {''.join(podium_cards)}
       </div>
       <div class="tg-light-card" style="background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto">
@@ -508,24 +539,24 @@ def _render_schema_health_html(state: dict[str, Any]) -> str:
     const_cnt = len(info.get("constant_columns", []))
 
     return f"""
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:8px 0 12px">
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px">
-        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#64748b"><span>Data Completeness</span><span>{completeness}%</span></div>
+    <div class="tg-light-card" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:8px 0 12px;color:#0f172a">
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#334155"><span style="color:#334155">Data Completeness</span><span style="color:#0f172a">{completeness}%</span></div>
         <div style="font-size:17px;font-weight:800;color:#059669;margin:4px 0">{'100% Clean' if info['missing_values'] == 0 else f"{info['missing_values']:,} missing"}</div>
         <div style="height:6px;background:#f1f5f9;border-radius:999px;overflow:hidden"><div style="height:100%;width:{completeness}%;background:#059669"></div></div>
       </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px">
-        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#64748b"><span>Unique Rows</span><span>{dup_free}%</span></div>
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#334155"><span style="color:#334155">Unique Rows</span><span style="color:#0f172a">{dup_free}%</span></div>
         <div style="font-size:17px;font-weight:800;color:#0f172a;margin:4px 0">{'No Duplicates' if info['duplicate_rows'] == 0 else f"{info['duplicate_rows']:,} duplicates"}</div>
         <div style="height:6px;background:#f1f5f9;border-radius:999px;overflow:hidden"><div style="height:100%;width:{dup_free}%;background:#2563eb"></div></div>
       </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px">
-        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#64748b"><span>Column Mix</span><span>{num_pct}% Num</span></div>
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#334155"><span style="color:#334155">Column Mix</span><span style="color:#0f172a">{num_pct}% Num</span></div>
         <div style="font-size:17px;font-weight:800;color:#0f172a;margin:4px 0">{info['numeric_columns']} Numeric / {info['categorical_columns']} Text</div>
         <div style="height:6px;background:#f1f5f9;border-radius:999px;overflow:hidden"><div style="height:100%;width:{num_pct}%;background:#06b6d4"></div></div>
       </div>
-      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px">
-        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#64748b"><span>Schema Check</span><span>{info['columns']} Cols</span></div>
+      <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:12px 15px;color:#0f172a">
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;font-weight:700;color:#334155"><span style="color:#334155">Schema Check</span><span style="color:#0f172a">{info['columns']} Cols</span></div>
         <div style="font-size:17px;font-weight:800;color:#0f172a;margin:4px 0">{const_cnt} Constant Columns</div>
         <div style="height:6px;background:#f1f5f9;border-radius:999px;overflow:hidden"><div style="height:100%;width:100%;background:#10b981"></div></div>
       </div>
@@ -1261,6 +1292,16 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
             inputs=[session_id_state, *sim_inputs],
             outputs=[sim_gauge_plot, sim_forecast_html],
             trigger_mode="always_last",
+        )
+
+    launch_params = inspect.signature(demo.launch).parameters
+    if "js" in launch_params:
+        launch_style_kwargs["js"] = (
+            "() => { const strip = () => { "
+            "document.documentElement.classList.remove('dark'); "
+            "document.body.classList.remove('dark'); "
+            "}; strip(); "
+            "new MutationObserver(strip).observe(document.body, { attributes: true, attributeFilter: ['class'] }); }"
         )
 
     return demo, launch_style_kwargs

@@ -230,31 +230,31 @@ best_row = ACTIVE_METRICS["models"][0]
 display(
     HTML(
         f'''
-        <div style="font-family:Inter,Arial,sans-serif;margin:8px 0">
-          <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;padding:12px 16px;border-radius:10px;
+        <div style="font-family:Inter,Arial,sans-serif;margin:8px 0;color:#0f172a">
+          <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:12px 16px;border-radius:10px;
                       font-size:14px;font-weight:500;margin-bottom:14px">
-            <strong>Active Dataset:</strong> {_html.escape(ACTIVE_DATASET_NAME)} &mdash; {_html.escape(STATUS_MSG)}
+            <strong style="color:#1e3a8a">Active Dataset:</strong> {_html.escape(ACTIVE_DATASET_NAME)} &mdash; {_html.escape(STATUS_MSG)}
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px">
-            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b">Rows &amp; Columns</div>
+            <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#334155">Rows &amp; Columns</div>
               <div style="font-size:22px;font-weight:800;color:#0f172a;margin-top:4px">{ACTIVE_INFO['rows']:,} Employees</div>
-              <div style="font-size:13.5px;color:#475569;margin-top:3px">{ACTIVE_INFO['columns']} attributes ({num_pct}% numeric)</div>
+              <div style="font-size:13.5px;color:#1e293b;margin-top:3px">{ACTIVE_INFO['columns']} attributes ({num_pct}% numeric)</div>
             </div>
-            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b">Attrition Rate</div>
+            <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#334155">Attrition Rate</div>
               <div style="font-size:22px;font-weight:800;color:#dc2626;margin-top:4px">{attr_rate}%</div>
-              <div style="font-size:13.5px;color:#475569;margin-top:3px">{attr_sub}</div>
+              <div style="font-size:13.5px;color:#1e293b;margin-top:3px">{attr_sub}</div>
             </div>
-            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b">Schema Health</div>
+            <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#334155">Schema Health</div>
               <div style="font-size:22px;font-weight:800;color:#059669;margin-top:4px">{completeness}% Clean</div>
-              <div style="font-size:13.5px;color:#475569;margin-top:3px">{dup_free_pct}% unique rows &middot; {const_cnt} constant cols</div>
+              <div style="font-size:13.5px;color:#1e293b;margin-top:3px">{dup_free_pct}% unique rows &middot; {const_cnt} constant cols</div>
             </div>
-            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
-              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#64748b">Top Model (ROC-AUC)</div>
+            <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
+              <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#334155">Top Model (ROC-AUC)</div>
               <div style="font-size:19px;font-weight:800;color:#2563eb;margin-top:6px">{_html.escape(best_row['model'])}</div>
-              <div style="font-size:13.5px;color:#475569;margin-top:3px">ROC-AUC {best_row['roc_auc']:.4f} &middot; F1 {best_row['f1_score']:.4f}</div>
+              <div style="font-size:13.5px;color:#1e293b;margin-top:3px">ROC-AUC {best_row['roc_auc']:.4f} &middot; F1 {best_row['f1_score']:.4f}</div>
             </div>
           </div>
         </div>
@@ -665,19 +665,19 @@ for idx, m in enumerate(models_list):
     crown = " <span style='background:#2563eb;color:#fff;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:700'>WINNER</span>" if is_top else ""
     model_rows_html.append(
         f'''
-        <tr style="background:{row_bg};border-bottom:1px solid #e2e8f0">
+        <tr style="background:{row_bg};border-bottom:1px solid #e2e8f0;color:#0f172a">
           <td style="padding:10px;font-weight:800;color:#0f172a">#{idx + 1}</td>
-          <td style="padding:10px"><b>{_html.escape(m['model'])}</b>{crown}</td>
-          <td style="padding:10px">{type_pill}</td>
-          <td style="padding:10px">{m['accuracy']:.4f}</td>
-          <td style="padding:10px">{m['precision']:.4f}</td>
-          <td style="padding:10px">{m['recall']:.4f}</td>
-          <td style="padding:10px">{m['specificity']:.4f}</td>
+          <td style="padding:10px;color:#0f172a"><b style="color:#0f172a">{_html.escape(m['model'])}</b>{crown}</td>
+          <td style="padding:10px;color:#0f172a">{type_pill}</td>
+          <td style="padding:10px;color:#0f172a">{m['accuracy']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['precision']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['recall']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['specificity']:.4f}</td>
           <td style="padding:10px;font-weight:700;color:#059669">{m['f1_score']:.4f}</td>
           <td style="padding:10px;font-weight:800;color:#2563eb">{m['roc_auc']:.4f}</td>
-          <td style="padding:10px">{m['r2_score']:.4f}</td>
-          <td style="padding:10px">{m['mae']:.4f}</td>
-          <td style="padding:10px">{m['rmse']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['r2_score']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['mae']:.4f}</td>
+          <td style="padding:10px;color:#0f172a">{m['rmse']:.4f}</td>
         </tr>
         '''
     )
@@ -685,22 +685,22 @@ for idx, m in enumerate(models_list):
 display(
     HTML(
         f'''
-        <div style="font-family:Inter,Arial,sans-serif;background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto;margin-top:8px">
-          <table style="width:100%;border-collapse:collapse;font-size:14px;text-align:left">
+        <div style="font-family:Inter,Arial,sans-serif;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto;margin-top:8px">
+          <table style="width:100%;border-collapse:collapse;font-size:14px;text-align:left;color:#0f172a">
             <thead>
-              <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569">
-                <th style="padding:10px">Rank</th>
-                <th style="padding:10px">Model</th>
-                <th style="padding:10px">Category</th>
-                <th style="padding:10px">Accuracy</th>
-                <th style="padding:10px">Precision</th>
-                <th style="padding:10px">Recall</th>
-                <th style="padding:10px">Specificity</th>
-                <th style="padding:10px">F1 Score</th>
-                <th style="padding:10px">ROC-AUC</th>
-                <th style="padding:10px">R&sup2; Score</th>
-                <th style="padding:10px">MAE</th>
-                <th style="padding:10px">RMSE</th>
+              <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;color:#1e293b">
+                <th style="padding:10px;color:#1e293b">Rank</th>
+                <th style="padding:10px;color:#1e293b">Model</th>
+                <th style="padding:10px;color:#1e293b">Category</th>
+                <th style="padding:10px;color:#1e293b">Accuracy</th>
+                <th style="padding:10px;color:#1e293b">Precision</th>
+                <th style="padding:10px;color:#1e293b">Recall</th>
+                <th style="padding:10px;color:#1e293b">Specificity</th>
+                <th style="padding:10px;color:#1e293b">F1 Score</th>
+                <th style="padding:10px;color:#1e293b">ROC-AUC</th>
+                <th style="padding:10px;color:#1e293b">R&sup2; Score</th>
+                <th style="padding:10px;color:#1e293b">MAE</th>
+                <th style="padding:10px;color:#1e293b">RMSE</th>
               </tr>
             </thead>
             <tbody>{''.join(model_rows_html)}</tbody>
@@ -773,7 +773,7 @@ for i, emp in enumerate(top_10[:3]):
     )
     podium_cards.append(
         f'''
-        <div style="background:#fff;border:1px solid #e2e8f0;border-top:4px solid #dc2626;border-radius:14px;padding:16px">
+        <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-top:4px solid #dc2626;border-radius:14px;padding:16px">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
             <div>
               <span style="font-size:11.5px;font-weight:700;background:#fee2e2;color:#b91c1c;padding:3px 9px;border-radius:999px">
@@ -782,18 +782,18 @@ for i, emp in enumerate(top_10[:3]):
               <div style="font-size:16px;font-weight:800;color:#0f172a;margin-top:8px">
                 Emp #{emp['employee_number']} &middot; {_html.escape(emp['job_role'])}
               </div>
-              <div style="font-size:14px;color:#475569">{_html.escape(emp['department'])}</div>
+              <div style="font-size:14px;color:#334155">{_html.escape(emp['department'])}</div>
             </div>
             <div style="text-align:right">
               <div style="font-size:22px;font-weight:800;color:#dc2626">{emp['attrition_risk_pct']}%</div>
-              <div style="font-size:12px;color:#64748b">Leave Risk</div>
+              <div style="font-size:12px;color:#334155">Leave Risk</div>
             </div>
           </div>
           <div style="height:7px;background:#f1f5f9;border-radius:999px;margin:10px 0;overflow:hidden">
             <div style="height:100%;width:{emp['attrition_risk_pct']}%;background:linear-gradient(90deg,#f59e0b,#dc2626)"></div>
           </div>
-          <div style="font-size:13.5px;color:#334155;margin-bottom:8px">
-            <b>${emp['monthly_income']:,.0f}/mo</b> &middot; {emp['distance_from_home']:.0f} km &middot;
+          <div style="font-size:13.5px;color:#1e293b;margin-bottom:8px">
+            <b style="color:#0f172a">${emp['monthly_income']:,.0f}/mo</b> &middot; {emp['distance_from_home']:.0f} km &middot;
             OT: {_html.escape(emp['over_time'])} &middot; {emp['years_at_company']:.0f} yrs
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">{chips}</div>
@@ -814,14 +814,14 @@ for emp in top_10:
     )
     rows_html.append(
         f'''
-        <tr style="border-bottom:1px solid #e2e8f0">
+        <tr style="border-bottom:1px solid #e2e8f0;color:#0f172a">
           <td style="padding:10px;font-weight:800;color:#0f172a">#{emp['rank']}</td>
-          <td style="padding:10px"><b>Emp #{emp['employee_number']}</b><br>
-              <span style="font-size:13.5px;color:#475569">{_html.escape(emp['job_role'])} ({_html.escape(emp['department'])})</span></td>
-          <td style="padding:10px"><b>${emp['monthly_income']:,.0f}/mo</b><br>
-              <span style="font-size:13.5px;color:#475569">{emp['distance_from_home']:.0f} km travel</span></td>
-          <td style="padding:10px"><span style="font-size:12.5px;font-weight:700;background:#f1f5f9;padding:2px 8px;border-radius:999px">OT: {_html.escape(emp['over_time'])}</span><br>
-              <span style="font-size:13.5px;color:#475569">{emp['years_at_company']:.0f} yrs tenure</span></td>
+          <td style="padding:10px;color:#0f172a"><b style="color:#0f172a">Emp #{emp['employee_number']}</b><br>
+              <span style="font-size:13.5px;color:#334155">{_html.escape(emp['job_role'])} ({_html.escape(emp['department'])})</span></td>
+          <td style="padding:10px;color:#0f172a"><b style="color:#0f172a">${emp['monthly_income']:,.0f}/mo</b><br>
+              <span style="font-size:13.5px;color:#334155">{emp['distance_from_home']:.0f} km travel</span></td>
+          <td style="padding:10px;color:#0f172a"><span style="font-size:12.5px;font-weight:700;background:#f1f5f9;color:#0f172a;padding:2px 8px;border-radius:999px">OT: {_html.escape(emp['over_time'])}</span><br>
+              <span style="font-size:13.5px;color:#334155">{emp['years_at_company']:.0f} yrs tenure</span></td>
           <td style="padding:10px;min-width:150px">
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
               <b style="color:#dc2626">{emp['attrition_risk_pct']}%</b>
@@ -840,21 +840,21 @@ for emp in top_10:
 display(
     HTML(
         f'''
-        <div style="font-family:Inter,Arial,sans-serif">
+        <div style="font-family:Inter,Arial,sans-serif;color:#0f172a">
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px;margin-bottom:18px">
             {''.join(podium_cards)}
           </div>
-          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto">
-            <table style="width:100%;border-collapse:collapse;font-size:14.5px;text-align:left">
+          <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;font-size:14.5px;text-align:left;color:#0f172a">
               <thead>
-                <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;color:#475569">
-                  <th style="padding:10px">Rank</th>
-                  <th style="padding:10px">Employee</th>
-                  <th style="padding:10px">Pay &amp; Commute</th>
-                  <th style="padding:10px">OT &amp; Tenure</th>
-                  <th style="padding:10px">Leave Risk Meter</th>
-                  <th style="padding:10px">Retention %</th>
-                  <th style="padding:10px">Possible Reasons</th>
+                <tr style="background:#f8fafc;border-bottom:1px solid #e2e8f0;font-size:13px;color:#1e293b">
+                  <th style="padding:10px;color:#1e293b">Rank</th>
+                  <th style="padding:10px;color:#1e293b">Employee</th>
+                  <th style="padding:10px;color:#1e293b">Pay &amp; Commute</th>
+                  <th style="padding:10px;color:#1e293b">OT &amp; Tenure</th>
+                  <th style="padding:10px;color:#1e293b">Leave Risk Meter</th>
+                  <th style="padding:10px;color:#1e293b">Retention %</th>
+                  <th style="padding:10px;color:#1e293b">Possible Reasons</th>
                 </tr>
               </thead>
               <tbody>{''.join(rows_html)}</tbody>
@@ -1028,17 +1028,17 @@ def _refresh_simulator(_change=None) -> None:
     peer_gap_pct = float(res.get("income_vs_peer_pct", 0))
     diff_sign = "+" if peer_gap_pct >= 0 else ""
     drivers_html = "".join(
-        f"<div style='padding:8px 12px;border-left:3px solid #dc2626;background:#fef2f2;border-radius:6px;margin-bottom:6px;font-size:13.5px'>"
-        f"<b>{_html.escape(r['title'])}</b> ({_html.escape(r['severity'])}): {_html.escape(r['detail'])}</div>"
+        f"<div style='padding:8px 12px;border-left:3px solid #dc2626;background:#fef2f2;color:#1e293b;border-radius:6px;margin-bottom:6px;font-size:13.5px'>"
+        f"<b style='color:#991b1b'>{_html.escape(r['title'])}</b> ({_html.escape(r['severity'])}): {_html.escape(r['detail'])}</div>"
         for r in res["risk_reasons"]
     ) or "<div style='padding:8px 12px;background:#ecfdf5;border-radius:6px;font-size:13.5px;color:#047857'>No major risk red flags triggered.</div>"
 
     prot_html = "".join(
-        f"<div style='padding:8px 12px;border-left:3px solid #059669;background:#ecfdf5;border-radius:6px;margin-bottom:6px;font-size:13.5px'>"
-        f"<b>{_html.escape(r['title'])}</b>: {_html.escape(r['detail'])}</div>"
+        f"<div style='padding:8px 12px;border-left:3px solid #059669;background:#ecfdf5;color:#1e293b;border-radius:6px;margin-bottom:6px;font-size:13.5px'>"
+        f"<b style='color:#065f46'>{_html.escape(r['title'])}</b>: {_html.escape(r['detail'])}</div>"
         for r in res["protective_factors"]
     )
-    actions_html = "".join(f"<li>{_html.escape(a)}</li>" for a in res["recommended_actions"])
+    actions_html = "".join(f"<li style='color:#1e293b;margin-bottom:4px'>{_html.escape(a)}</li>" for a in res["recommended_actions"])
 
     with out_forecast:
         clear_output(wait=True)
@@ -1046,27 +1046,27 @@ def _refresh_simulator(_change=None) -> None:
         display(
             HTML(
                 f'''
-                <div style="font-family:Inter,Arial,sans-serif">
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px">
-                    <div style="background:#ecfdf5;border-radius:10px;padding:12px;text-align:center">
+                <div style="font-family:Inter,Arial,sans-serif;background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;padding:16px">
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px">
+                    <div style="background:#ecfdf5;color:#065f46;border-radius:10px;padding:12px;text-align:center">
                       <div style="font-size:12.5px;color:#047857;font-weight:700">Retention Likelihood</div>
                       <div style="font-size:26px;font-weight:800;color:#059669">{ret_pct}%</div>
                     </div>
-                    <div style="background:#fef2f2;border-radius:10px;padding:12px;text-align:center">
+                    <div style="background:#fef2f2;color:#991b1b;border-radius:10px;padding:12px;text-align:center">
                       <div style="font-size:12.5px;color:#b91c1c;font-weight:700">Attrition Risk ({tier})</div>
                       <div style="font-size:26px;font-weight:800;color:#dc2626">{risk_pct}%</div>
                     </div>
                   </div>
-                  <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:13.5px;margin-bottom:12px">
-                    <b>Salary vs Peer Median:</b> ${input_income:,.0f}/mo vs ${peer_med:,.0f}/mo
-                    (<b>{diff_sign}{peer_gap_pct}%</b> vs same level/role peers)
+                  <div style="background:#f8fafc;color:#1e293b;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:13.5px;margin-bottom:12px">
+                    <b style="color:#0f172a">Salary vs Peer Median:</b> ${input_income:,.0f}/mo vs ${peer_med:,.0f}/mo
+                    (<b style="color:#0f172a">{diff_sign}{peer_gap_pct}%</b> vs same level/role peers)
                   </div>
                   <div style="font-weight:800;font-size:14px;color:#0f172a;margin:8px 0 6px">Possible Reasons (Risk Drivers)</div>
                   {drivers_html}
                   <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 6px">Protective Factors</div>
                   {prot_html}
                   <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 4px">Suggested Next Steps</div>
-                  <ul style="margin:0;padding-left:18px;font-size:13.5px;color:#334155">{actions_html}</ul>
+                  <ul style="margin:0;padding-left:18px;font-size:13.5px;color:#1e293b">{actions_html}</ul>
                 </div>
                 '''
             )
