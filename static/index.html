@@ -17,7 +17,7 @@
         <div class="brand-icon">TG</div>
         <div>
           <h1>TalentGuard AI</h1>
-          <p>IT Workforce Retention, EDA &amp; 13-Model Attrition Intelligence</p>
+          <p>Dynamic Workforce Retention, EDA &amp; 13-Model Attrition Intelligence</p>
         </div>
       </div>
 
@@ -40,12 +40,12 @@
       <!-- KPI Banner -->
       <div class="kpi-grid">
         <div class="kpi-card">
-          <span class="kpi-label">Company Dataset</span>
+          <span class="kpi-label">Active Dataset</span>
           <strong class="kpi-value" id="kpiTotalRows">—</strong>
           <span class="kpi-sub" id="kpiColsCount">Loading schema...</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Historical Attrition Rate</span>
+          <span class="kpi-label" id="kpiAttrLabel">Dataset Attrition Rate</span>
           <strong class="kpi-value danger-text" id="kpiAttrRate">—</strong>
           <span class="kpi-sub" id="kpiAttrSplit">—</span>
         </div>
@@ -55,9 +55,9 @@
           <span class="kpi-sub" id="kpiBestAuc">13 models evaluated</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Uploaded Sheet Status</span>
-          <strong class="kpi-value" id="kpiUploadCount">Not uploaded</strong>
-          <span class="kpi-sub" id="kpiUploadSub">Upload Excel or run sample</span>
+          <span class="kpi-label">Active Source</span>
+          <strong class="kpi-value" id="kpiUploadCount">Baseline (1,470)</strong>
+          <span class="kpi-sub" id="kpiUploadSub">Upload Excel to retrain &amp; update all</span>
         </div>
       </div>
 
@@ -65,12 +65,13 @@
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>1. Batch Excel Risk Scanner — Top 10 Highest Attrition Risk Employees</h2>
-            <p>Upload your HR Excel sheet (<code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code>) to rank the top 10 individuals at highest risk of leaving.</p>
+            <h2>1. Dynamic Excel Analyzer — Top 10 Highest Attrition Risk Employees</h2>
+            <p>Upload any Excel/CSV file matching these attributes. The app dynamically updates <strong>Data Info</strong>, <strong>EDA</strong>, all <strong>13 Models</strong> (when <code>Attrition</code> is present), and the <strong>Top 10 Predictions</strong>.</p>
           </div>
           <div class="header-actions">
             <a href="/api/sample-excel" class="btn btn-outline" download>Download Sample Excel</a>
-            <button id="btnRunSample" class="btn btn-secondary">Load &amp; Scan Sample Excel</button>
+            <button id="btnRunSample" class="btn btn-secondary">Load &amp; Retrain on Sample Excel</button>
+            <button id="btnResetBaseline" class="btn btn-outline hidden">Reset Baseline (1,470)</button>
           </div>
         </div>
 
@@ -79,7 +80,7 @@
           <div class="drop-zone-content">
             <div class="upload-badge">XLSX / CSV</div>
             <p class="drop-title">Drag &amp; drop your employee Excel sheet here, or <button id="btnBrowse" class="link-btn" type="button">browse file</button></p>
-            <p class="drop-hint">Automatically aligns to the 30 predictive attributes, flags missing columns if any, and identifies the Top 10 retention risks.</p>
+            <p class="drop-hint">Include <code>Attrition</code> (Yes/No) to dynamically retrain &amp; re-benchmark all 13 models + EDA + Top 10; unlabeled sheets update Data Info, predicted EDA, and Top 10.</p>
           </div>
         </div>
 
@@ -122,11 +123,10 @@
         <div class="card-header">
           <div>
             <h2>2. Data Frame &amp; Data Info Explorer</h2>
-            <p>Inspect the active dataset structure, column data types, missing values, and browse employee records.</p>
+            <p>Live structure, column data types, missing values, and browsable records of the currently active dataset.</p>
           </div>
           <div class="subtab-pills">
-            <button class="subpill active" data-dfsource="base" id="srcBaseBtn">Company Training Dataset (1,470)</button>
-            <button class="subpill hidden" data-dfsource="uploaded" id="srcUploadBtn">Uploaded Excel Sheet</button>
+            <span class="badge badge-info" id="activeDatasetBadge">Company Baseline Dataset (1,470)</span>
           </div>
         </div>
 
@@ -189,7 +189,7 @@
         <div class="card-header">
           <div>
             <h2>3. Exploratory Data Analysis (EDA)</h2>
-            <p>Visual representation of the company database alongside graphical analysis of the <strong>8 essential attributes</strong>.</p>
+            <p>Visual representation of the active database alongside graphical analysis of the <strong>8 essential attributes</strong> (updates automatically on upload).</p>
           </div>
         </div>
 
@@ -218,7 +218,7 @@
         <div class="card-header">
           <div>
             <h2>4. 13 Classification &amp; Regression Models — Unified Benchmark Table</h2>
-            <p>Evaluated on a stratified 80/20 split (<span id="splitSummary">—</span>). Regression outputs are clipped to [0, 1] and thresholded at 0.50 for unified classification + regression error comparison.</p>
+            <p>Evaluated dynamically on a stratified 80/20 split (<span id="splitSummary">—</span>). Regression outputs are clipped to [0, 1] and thresholded at 0.50 for unified classification + regression error comparison.</p>
           </div>
         </div>
 
@@ -273,25 +273,21 @@
             </div>
 
             <form id="predictForm">
-              <!-- Group 1: Policy, Commute & Tenure -->
               <div class="form-section">
                 <h3>1. Role, Tenure &amp; Commute Factors</h3>
                 <div class="form-grid" id="groupRoleCommute"></div>
               </div>
 
-              <!-- Group 2: Salary & Skills -->
               <div class="form-section">
                 <h3>2. Compensation, Skills &amp; Career Growth</h3>
                 <div class="form-grid" id="groupCompensation"></div>
               </div>
 
-              <!-- Group 3: Satisfaction & Work-Life Scales -->
               <div class="form-section">
                 <h3>3. Environment, Satisfaction &amp; Work-Life Ratings</h3>
                 <div class="form-grid" id="groupSatisfaction"></div>
               </div>
 
-              <!-- Group 4: Personal & Background -->
               <div class="form-section">
                 <h3>4. Personal &amp; Background Attributes</h3>
                 <div class="form-grid" id="groupPersonal"></div>
@@ -351,7 +347,7 @@
   </main>
 
   <footer class="footer">
-    <p>TalentGuard AI • Strictly modeled on the IBM HR Analytics Employee Attrition Dataset (35 columns, 1,470 rows, 13 ML models)</p>
+    <p>TalentGuard AI • Dynamic 13-Model Classification &amp; Regression Engine • Strictly aligned to the IBM HR Employee Attrition schema</p>
   </footer>
 
   <script src="/static/app.js"></script>

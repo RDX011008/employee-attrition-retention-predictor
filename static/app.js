@@ -2,7 +2,6 @@
 
 let OVERVIEW = null;
 let UPLOADED_RESULT = null;
-let ACTIVE_DF_SOURCE = "base";
 let DF_PAGE = 1;
 let PREDICT_DEBOUNCE = null;
 
@@ -74,26 +73,55 @@ async function init() {
   const res = await fetch("/api/overview");
   OVERVIEW = await res.json();
 
-  renderKPIs();
-  renderDataInfo(OVERVIEW.data_info);
-  renderModelsTable(OVERVIEW.models_report);
-  renderAllEDACharts(OVERVIEW.eda);
+  renderAllFromOverview();
   buildTab2Form();
   setupUploadEvents();
   setupDataFrameControls();
-  await loadBaseDataFrame();
+  await loadActiveDataFrame();
   await runIndividualPrediction();
 }
 
-function renderKPIs() {
+function renderAllFromOverview(uploadMeta = null) {
+  renderKPIs(uploadMeta);
+  renderDataInfo(OVERVIEW.data_info);
+  renderModelsTable(OVERVIEW.models_report);
+  renderAllEDACharts(OVERVIEW.eda);
+}
+
+function renderKPIs(uploadMeta = null) {
   const info = OVERVIEW.data_info;
   const best = OVERVIEW.models_report.models[0];
   document.getElementById("kpiTotalRows").textContent = `${info.rows.toLocaleString()} Employees`;
   document.getElementById("kpiColsCount").textContent = `${info.columns} columns (${info.numeric_columns} numeric, ${info.categorical_columns} cat)`;
-  document.getElementById("kpiAttrRate").textContent = `${info.attrition_rate_pct}%`;
-  document.getElementById("kpiAttrSplit").textContent = `${info.attrition_yes} Left vs ${info.attrition_no} Retained`;
+
+  if (info.has_attrition_col) {
+    document.getElementById("kpiAttrLabel").textContent = "Dataset Attrition Rate";
+    document.getElementById("kpiAttrRate").textContent = `${info.attrition_rate_pct}%`;
+    document.getElementById("kpiAttrSplit").textContent = `${info.attrition_yes} Left vs ${info.attrition_no} Retained`;
+  } else {
+    const predSplit = OVERVIEW.eda.database_overview.attrition_split;
+    const yesP = predSplit["Attrited (Yes)"] || 0;
+    const noP = predSplit["Retained (No)"] || 0;
+    const rate = info.rows ? ((yesP / info.rows) * 100).toFixed(2) : "0.00";
+    document.getElementById("kpiAttrLabel").textContent = "Predicted Attrition Rate";
+    document.getElementById("kpiAttrRate").textContent = `${rate}%`;
+    document.getElementById("kpiAttrSplit").textContent = `${yesP} High-Risk vs ${noP} Retained (Predicted)`;
+  }
+
   document.getElementById("kpiBestModel").textContent = best.model;
   document.getElementById("kpiBestAuc").textContent = `ROC-AUC: ${best.roc_auc.toFixed(4)} | F1: ${best.f1_score.toFixed(4)}`;
+
+  if (uploadMeta) {
+    document.getElementById("kpiUploadCount").textContent = uploadMeta.filename;
+    document.getElementById("kpiUploadSub").textContent = uploadMeta.retrained
+      ? `Retrained all 13 models • Avg Retention ${uploadMeta.avg_retention_pct}%`
+      : `Predicted EDA & Top 10 • Avg Retention ${uploadMeta.avg_retention_pct}%`;
+    document.getElementById("activeDatasetBadge").textContent = `${uploadMeta.filename} (${info.rows.toLocaleString()} rows)`;
+  } else {
+    document.getElementById("kpiUploadCount").textContent = `Baseline (${info.rows.toLocaleString()})`;
+    document.getElementById("kpiUploadSub").textContent = "Upload Excel to retrain & update all";
+    document.getElementById("activeDatasetBadge").textContent = `Company Baseline Dataset (${info.rows.toLocaleString()} rows)`;
+  }
 }
 
 function renderDataInfo(info) {
@@ -101,7 +129,7 @@ function renderDataInfo(info) {
   document.getElementById("infoMiniGrid").innerHTML = `
     <div class="info-mini-item"><span>Missing Values</span><strong>${info.missing_values}</strong></div>
     <div class="info-mini-item"><span>Duplicate Rows</span><strong>${info.duplicate_rows}</strong></div>
-    <div class="info-mini-item"><span>Retention Rate</span><strong>${info.retention_rate_pct ? info.retention_rate_pct + "%" : "N/A (Unlabeled)"}</strong></div>
+    <div class="info-mini-item"><span>Retention Rate</span><strong>${info.has_attrition_col ? info.retention_rate_pct + "%" : "Predicted"}</strong></div>
   `;
   const tbody = document.getElementById("dataInfoTbody");
   tbody.innerHTML = info.columns_info
@@ -121,52 +149,25 @@ function renderDataInfo(info) {
 function setupDataFrameControls() {
   document.getElementById("dfSearch").addEventListener("input", () => {
     DF_PAGE = 1;
-    renderCurrentDataFrame();
+    loadActiveDataFrame();
   });
   document.getElementById("dfAttritionFilter").addEventListener("change", () => {
     DF_PAGE = 1;
-    renderCurrentDataFrame();
+    loadActiveDataFrame();
   });
   document.getElementById("dfPrev").addEventListener("click", () => {
     if (DF_PAGE > 1) {
       DF_PAGE--;
-      renderCurrentDataFrame();
+      loadActiveDataFrame();
     }
   });
   document.getElementById("dfNext").addEventListener("click", () => {
     DF_PAGE++;
-    renderCurrentDataFrame();
-  });
-  document.getElementById("srcBaseBtn").addEventListener("click", () => {
-    ACTIVE_DF_SOURCE = "base";
-    DF_PAGE = 1;
-    document.getElementById("srcBaseBtn").classList.add("active");
-    document.getElementById("srcUploadBtn").classList.remove("active");
-    document.getElementById("dfAttritionFilter").disabled = false;
-    renderDataInfo(OVERVIEW.data_info);
-    loadBaseDataFrame();
-  });
-  document.getElementById("srcUploadBtn").addEventListener("click", () => {
-    if (!UPLOADED_RESULT) return;
-    ACTIVE_DF_SOURCE = "uploaded";
-    DF_PAGE = 1;
-    document.getElementById("srcUploadBtn").classList.add("active");
-    document.getElementById("srcBaseBtn").classList.remove("active");
-    document.getElementById("dfAttritionFilter").disabled = true;
-    renderDataInfo(UPLOADED_RESULT.data_info);
-    renderUploadedDataFrame();
+    loadActiveDataFrame();
   });
 }
 
-function renderCurrentDataFrame() {
-  if (ACTIVE_DF_SOURCE === "base") {
-    loadBaseDataFrame();
-  } else {
-    renderUploadedDataFrame();
-  }
-}
-
-async function loadBaseDataFrame() {
+async function loadActiveDataFrame() {
   const q = encodeURIComponent(document.getElementById("dfSearch").value);
   const attr = encodeURIComponent(document.getElementById("dfAttritionFilter").value);
   const res = await fetch(`/api/dataframe?page=${DF_PAGE}&page_size=12&search=${q}&attrition=${attr}`);
@@ -174,20 +175,6 @@ async function loadBaseDataFrame() {
   const maxPage = Math.max(1, Math.ceil(data.total / data.page_size));
   if (DF_PAGE > maxPage) DF_PAGE = maxPage;
   renderTableFrame(data.columns, data.rows, `Page ${data.page} of ${maxPage} (${data.total} rows)`);
-}
-
-function renderUploadedDataFrame() {
-  const preview = UPLOADED_RESULT.dataframe_preview;
-  const q = document.getElementById("dfSearch").value.trim().toLowerCase();
-  let rows = preview.rows;
-  if (q) {
-    rows = rows.filter((r) => Object.values(r).some((v) => String(v).toLowerCase().includes(q)));
-  }
-  const pageSize = 12;
-  const maxPage = Math.max(1, Math.ceil(rows.length / pageSize));
-  if (DF_PAGE > maxPage) DF_PAGE = maxPage;
-  const slice = rows.slice((DF_PAGE - 1) * pageSize, DF_PAGE * pageSize);
-  renderTableFrame(preview.columns, slice, `Page ${DF_PAGE} of ${maxPage} (${rows.length} rows shown)`);
 }
 
 function renderTableFrame(columns, rows, pageText) {
@@ -223,17 +210,42 @@ function setupUploadEvents() {
   });
 
   document.getElementById("btnRunSample").addEventListener("click", async () => {
+    const alertEl = document.getElementById("uploadAlert");
+    alertEl.className = "alert info";
+    alertEl.textContent = "Loading sample_employees.xlsx — retraining 13 models, recomputing EDA, and scoring Top 10...";
     const res = await fetch("/api/analyze-sample-excel", { method: "POST" });
     const data = await res.json();
-    data.filename = "sample_employees.xlsx";
+    if (!res.ok) {
+      alertEl.className = "alert error";
+      alertEl.textContent = data.detail || "Sample analysis failed";
+      return;
+    }
     handleUploadSuccess(data);
+  });
+
+  document.getElementById("btnResetBaseline").addEventListener("click", async () => {
+    const res = await fetch("/api/reset-baseline", { method: "POST" });
+    const base = await res.json();
+    OVERVIEW = base;
+    UPLOADED_RESULT = null;
+    DF_PAGE = 1;
+    document.getElementById("top10Container").classList.add("hidden");
+    document.getElementById("uploadAlert").classList.add("hidden");
+    document.getElementById("btnResetBaseline").classList.add("hidden");
+    document.getElementById("dfAttritionFilter").disabled = false;
+    document.getElementById("employeePresetSelect").innerHTML =
+      '<option value="">— Upload or scan Sample Excel in Tab 1 to populate employees —</option>';
+    renderAllFromOverview(null);
+    buildTab2Form();
+    await loadActiveDataFrame();
+    await runIndividualPrediction();
   });
 }
 
 async function uploadExcelFile(file) {
   const alertEl = document.getElementById("uploadAlert");
   alertEl.className = "alert info";
-  alertEl.textContent = `Analyzing "${file.filename || file.name}"...`;
+  alertEl.textContent = `Processing "${file.name}" — updating Data Info, EDA, 13 Models & Top 10 predictions...`;
 
   const fd = new FormData();
   fd.append("file", file);
@@ -248,26 +260,43 @@ async function uploadExcelFile(file) {
   }
 }
 
-function handleUploadSuccess(data) {
+async function handleUploadSuccess(data) {
   UPLOADED_RESULT = data;
+
+  // Update active OVERVIEW dynamically with uploaded dataset's Data Info, EDA, 13 Models, and Benchmarks
+  OVERVIEW.data_info = data.data_info;
+  OVERVIEW.eda = data.eda;
+  OVERVIEW.models_report = data.models_report;
+  OVERVIEW.benchmarks = data.benchmarks;
+  OVERVIEW.best_model_name = data.best_model_name;
+
   const alertEl = document.getElementById("uploadAlert");
   const missingNote =
     data.missing_columns_filled.length > 0
-      ? ` Note: ${data.missing_columns_filled.length} missing model column(s) filled with dataset medians/modes.`
-      : " All 30 model attributes matched cleanly.";
+      ? ` (${data.missing_columns_filled.length} missing column(s) auto-filled with medians/modes)`
+      : "";
   alertEl.className = "alert info";
-  alertEl.textContent = `Scanned "${data.filename}" (${data.total_employees} employees).${missingNote}`;
+  alertEl.textContent = `${data.retrain_note}${missingNote}`;
 
-  document.getElementById("kpiUploadCount").textContent = `${data.total_employees} Employees`;
-  document.getElementById("kpiUploadSub").textContent = `${data.high_risk_count} High Risk • Avg Retention ${data.avg_retention_pct}%`;
+  document.getElementById("btnResetBaseline").classList.remove("hidden");
+  document.getElementById("dfAttritionFilter").disabled = !data.data_info.has_attrition_col;
+  if (!data.data_info.has_attrition_col) {
+    document.getElementById("dfAttritionFilter").value = "All";
+  }
 
+  // Re-render KPIs, Data Info, all EDA charts, and all 13 Models table & charts
+  renderAllFromOverview(data);
+
+  // Reload paginated DataFrame from active uploaded dataset
+  DF_PAGE = 1;
+  await loadActiveDataFrame();
+
+  // Render Top 10 summary & table
   document.getElementById("summaryScanned").textContent = `${data.total_employees} Employees Scanned`;
   document.getElementById("summaryHighRisk").textContent = `${data.high_risk_count} High Risk`;
   document.getElementById("summaryModRisk").textContent = `${data.moderate_risk_count} Moderate Risk`;
   document.getElementById("summaryAvgRetention").textContent = `Avg Retention: ${data.avg_retention_pct}%`;
-
   document.getElementById("top10Container").classList.remove("hidden");
-  document.getElementById("srcUploadBtn").classList.remove("hidden");
 
   const tbody = document.getElementById("top10Tbody");
   tbody.innerHTML = data.top_10
@@ -299,7 +328,8 @@ function handleUploadSuccess(data) {
     });
   });
 
-  // Populate Tab 2 employee dropdown
+  // Update Tab 2 form options, employee preset list, and re-run prediction with newly trained model
+  buildTab2Form();
   const sel = document.getElementById("employeePresetSelect");
   sel.innerHTML =
     `<option value="">— Select an employee from ${data.filename} (${data.all_scored.length} total) —</option>` +
@@ -309,6 +339,7 @@ function handleUploadSuccess(data) {
           `<option value="${e.employee_number}">#${e.rank} | Emp ${e.employee_number} — ${e.job_role} (Risk: ${e.attrition_risk_pct}%, Retention: ${e.retention_pct}%)</option>`
       )
       .join("");
+  await runIndividualPrediction();
 }
 
 function loadEmployeeIntoTab2(empNum) {
@@ -409,7 +440,6 @@ function renderAllEDACharts(eda) {
   const cfg = { responsive: true };
   const font = { family: "Inter, sans-serif", size: 11 };
 
-  // DB 1: Attrition Donut
   Plotly.newPlot(
     "chartDbAttrition",
     [
@@ -425,7 +455,6 @@ function renderAllEDACharts(eda) {
     cfg
   );
 
-  // DB 2: Department Breakdown
   Plotly.newPlot(
     "chartDbDept",
     [
@@ -436,7 +465,6 @@ function renderAllEDACharts(eda) {
     cfg
   );
 
-  // DB 3: Correlations with Attrition
   const corrs = db.correlations_with_attrition;
   Plotly.newPlot(
     "chartDbCorr",
@@ -453,7 +481,6 @@ function renderAllEDACharts(eda) {
     cfg
   );
 
-  // Essential 1: DistanceFromHome by JobRole & Attrition
   Plotly.newPlot(
     "chartEss1DistanceRole",
     [
@@ -471,7 +498,6 @@ function renderAllEDACharts(eda) {
     cfg
   );
 
-  // Essential 2: MonthlyIncome by Education & Attrition
   Plotly.newPlot(
     "chartEss2IncomeEdu",
     [
@@ -489,6 +515,7 @@ function renderAllEDACharts(eda) {
   );
 
   const renderRateChart = (elId, title, stats, color) => {
+    const maxVal = stats.attrition_rate.length ? Math.max(...stats.attrition_rate) : 10;
     Plotly.newPlot(
       elId,
       [
@@ -504,7 +531,7 @@ function renderAllEDACharts(eda) {
       {
         title,
         margin: { t: 50, b: 55, l: 50, r: 15 },
-        yaxis: { title: "Attrition Rate (%)", range: [0, Math.max(...stats.attrition_rate) * 1.25] },
+        yaxis: { title: "Attrition Rate (%)", range: [0, Math.max(10, maxVal * 1.25)] },
         font,
       },
       cfg
@@ -548,16 +575,20 @@ function buildTab2Form() {
 
   setFormValues(defaults);
 
-  document.getElementById("predictForm").addEventListener("input", schedulePrediction);
-  document.getElementById("predictForm").addEventListener("change", schedulePrediction);
-  document.getElementById("btnResetDefaults").addEventListener("click", () => {
+  const formEl = document.getElementById("predictForm");
+  formEl.removeEventListener("input", schedulePrediction);
+  formEl.removeEventListener("change", schedulePrediction);
+  formEl.addEventListener("input", schedulePrediction);
+  formEl.addEventListener("change", schedulePrediction);
+
+  document.getElementById("btnResetDefaults").onclick = () => {
     document.getElementById("employeePresetSelect").value = "";
     setFormValues(OVERVIEW.benchmarks.defaults);
     runIndividualPrediction();
-  });
-  document.getElementById("employeePresetSelect").addEventListener("change", (e) => {
+  };
+  document.getElementById("employeePresetSelect").onchange = (e) => {
     if (e.target.value) loadEmployeeIntoTab2(e.target.value);
-  });
+  };
 }
 
 function setFormValues(vals) {
@@ -611,7 +642,7 @@ function renderSideForecast(data, attributes) {
         mode: "gauge+number",
         value: data.retention_pct,
         number: { suffix: "%", font: { size: 30, weight: 800 } },
-        title: { text: "Workforce Retention Score", font: { size: 13 } },
+        title: { text: `Workforce Retention (${data.model_used})`, font: { size: 12 } },
         gauge: {
           axis: { range: [0, 100] },
           bar: { color: data.retention_pct >= 70 ? "#059669" : data.retention_pct >= 45 ? "#d97706" : "#dc2626" },

@@ -1,4 +1,4 @@
-"""Train and evaluate 13 Classification & Regression models on the IBM HR dataset."""
+"""Train and evaluate 13 Classification & Regression models on any compatible dataset."""
 
 import json
 import warnings
@@ -15,7 +15,7 @@ from sklearn.ensemble import (
     RandomForestClassifier,
     RandomForestRegressor,
 )
-from sklearn.linear_model import Lasso, LinearRegression, LogisticRegression, Ridge
+from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
     confusion_matrix,
@@ -51,36 +51,50 @@ from .eda_utils import compute_data_info, compute_eda_payload
 warnings.filterwarnings("ignore")
 
 
-def build_preprocessor() -> ColumnTransformer:
+def normalize_attrition_series(series: pd.Series) -> pd.Series:
+    """Normalize Attrition column to canonical 'Yes' / 'No' strings."""
+    def _map(val: Any) -> str:
+        s = str(val).strip().lower()
+        if s in ("yes", "1", "true", "y", "attrited", "left"):
+            return "Yes"
+        if s in ("no", "0", "false", "n", "retained", "stayed"):
+            return "No"
+        return str(val).strip()
+
+    return series.map(_map)
+
+
+def build_preprocessor(
+    num_features: list[str] | None = None,
+    cat_features: list[str] | None = None,
+) -> ColumnTransformer:
     """Create preprocessing transformer matching strictly to the dataset schema."""
+    nums = num_features if num_features is not None else NUMERIC_FEATURES
+    cats = cat_features if cat_features is not None else CATEGORICAL_FEATURES
     return ColumnTransformer(
         transformers=[
-            ("num", StandardScaler(), NUMERIC_FEATURES),
-            (
-                "cat",
-                OneHotEncoder(handle_unknown="ignore", sparse_output=False),
-                CATEGORICAL_FEATURES,
-            ),
+            ("num", StandardScaler(), nums),
+            ("cat", OneHotEncoder(handle_unknown="ignore", sparse_output=False), cats),
         ]
     )
 
 
 def get_13_models() -> list[tuple[str, str, Any]]:
-    """Return 13 Classification & Regression models for unified evaluation."""
+    """Return 13 Classification & Regression models tuned for fast dynamic execution."""
     return [
-        ("Logistic Regression", "Classification", LogisticRegression(max_iter=2000, class_weight="balanced", random_state=42)),
-        ("Random Forest Classifier", "Classification", RandomForestClassifier(n_estimators=250, class_weight="balanced", random_state=42)),
-        ("Gradient Boosting Classifier", "Classification", GradientBoostingClassifier(n_estimators=180, learning_rate=0.06, random_state=42)),
-        ("XGBoost Classifier", "Classification", XGBClassifier(n_estimators=200, learning_rate=0.06, max_depth=4, eval_metric="logloss", random_state=42)),
-        ("Extra Trees Classifier", "Classification", ExtraTreesClassifier(n_estimators=250, class_weight="balanced", random_state=42)),
-        ("AdaBoost Classifier", "Classification", AdaBoostClassifier(n_estimators=150, learning_rate=0.5, random_state=42)),
+        ("Logistic Regression", "Classification", LogisticRegression(max_iter=1500, class_weight="balanced", random_state=42)),
+        ("Random Forest Classifier", "Classification", RandomForestClassifier(n_estimators=120, class_weight="balanced", random_state=42)),
+        ("Gradient Boosting Classifier", "Classification", GradientBoostingClassifier(n_estimators=120, learning_rate=0.07, random_state=42)),
+        ("XGBoost Classifier", "Classification", XGBClassifier(n_estimators=120, learning_rate=0.07, max_depth=4, eval_metric="logloss", random_state=42)),
+        ("Extra Trees Classifier", "Classification", ExtraTreesClassifier(n_estimators=120, class_weight="balanced", random_state=42)),
+        ("AdaBoost Classifier", "Classification", AdaBoostClassifier(n_estimators=100, learning_rate=0.5, random_state=42)),
         ("Decision Tree Classifier", "Classification", DecisionTreeClassifier(max_depth=6, class_weight="balanced", random_state=42)),
         ("Support Vector Classifier (SVC)", "Classification", SVC(kernel="rbf", C=1.5, probability=True, class_weight="balanced", random_state=42)),
-        ("K-Nearest Neighbors (KNN)", "Classification", KNeighborsClassifier(n_neighbors=9)),
+        ("K-Nearest Neighbors (KNN)", "Classification", KNeighborsClassifier(n_neighbors=7)),
         ("Gaussian Naive Bayes", "Classification", GaussianNB()),
         ("Linear Regression", "Regression", LinearRegression()),
         ("Ridge Regression", "Regression", Ridge(alpha=10.0, random_state=42)),
-        ("Random Forest Regressor", "Regression", RandomForestRegressor(n_estimators=250, max_depth=10, random_state=42)),
+        ("Random Forest Regressor", "Regression", RandomForestRegressor(n_estimators=120, max_depth=10, random_state=42)),
     ]
 
 
@@ -102,9 +116,10 @@ def evaluate_model(
 
     tn, fp, fn, tp = confusion_matrix(y_test, y_pred, labels=[0, 1]).ravel()
     specificity = float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0
-    fpr, tpr, _ = roc_curve(y_test, y_score)
 
-    # Downsample ROC curve points for compact JSON transport
+    roc_auc = float(roc_auc_score(y_test, y_score)) if len(np.unique(y_test)) > 1 else 0.5
+    fpr, tpr, _ = roc_curve(y_test, y_score) if len(np.unique(y_test)) > 1 else (np.array([0, 1]), np.array([0, 1]), None)
+
     step = max(1, len(fpr) // 35)
     roc_points = {
         "fpr": [round(float(x), 4) for x in fpr[::step]] + ([round(float(fpr[-1]), 4)] if len(fpr) > 0 else []),
@@ -119,7 +134,7 @@ def evaluate_model(
         "recall": round(float(recall_score(y_test, y_pred, zero_division=0)), 4),
         "specificity": round(specificity, 4),
         "f1_score": round(float(f1_score(y_test, y_pred, zero_division=0)), 4),
-        "roc_auc": round(float(roc_auc_score(y_test, y_score)), 4),
+        "roc_auc": round(roc_auc, 4),
         "r2_score": round(float(r2_score(y_test, y_score)), 4),
         "mae": round(float(mean_absolute_error(y_test, y_score)), 4),
         "rmse": round(float(np.sqrt(mean_squared_error(y_test, y_score))), 4),
@@ -128,49 +143,105 @@ def evaluate_model(
     }
 
 
-def compute_benchmarks_and_defaults(df: pd.DataFrame) -> dict[str, Any]:
+def compute_benchmarks_and_defaults(df: pd.DataFrame, fallback_defaults: dict[str, Any] | None = None) -> dict[str, Any]:
     """Compute feature defaults, dropdown choices, and compensation benchmarks."""
-    defaults: dict[str, Any] = {}
+    defaults: dict[str, Any] = dict(fallback_defaults or {})
     for col in NUMERIC_FEATURES:
-        defaults[col] = int(round(df[col].median())) if df[col].dtype.kind in "iu" else round(float(df[col].median()), 2)
+        if col in df.columns and df[col].notna().any():
+            med = df[col].median()
+            defaults[col] = int(round(med)) if df[col].dtype.kind in "iu" else round(float(med), 2)
     for col in CATEGORICAL_FEATURES:
-        defaults[col] = str(df[col].mode().iloc[0])
+        if col in df.columns and df[col].dropna().size > 0:
+            defaults[col] = str(df[col].mode().iloc[0])
 
-    role_level_med = {
-        f"{role}|{int(lvl)}": round(float(val), 2)
-        for (role, lvl), val in df.groupby(["JobRole", "JobLevel"])["MonthlyIncome"].median().items()
+    if "JobRole" in df.columns and "JobLevel" in df.columns and "MonthlyIncome" in df.columns:
+        role_level_med = {
+            f"{role}|{int(lvl)}": round(float(val), 2)
+            for (role, lvl), val in df.groupby(["JobRole", "JobLevel"])["MonthlyIncome"].median().items()
+        }
+    else:
+        role_level_med = {}
+
+    role_med = (
+        {str(role): round(float(val), 2) for role, val in df.groupby("JobRole")["MonthlyIncome"].median().items()}
+        if "JobRole" in df.columns and "MonthlyIncome" in df.columns
+        else {}
+    )
+    edu_med = (
+        {str(int(edu)): round(float(val), 2) for edu, val in df.groupby("Education")["MonthlyIncome"].median().items()}
+        if "Education" in df.columns and "MonthlyIncome" in df.columns
+        else {}
+    )
+    cat_options = {
+        col: sorted(df[col].dropna().astype(str).unique().tolist())
+        for col in CATEGORICAL_FEATURES
+        if col in df.columns
     }
-    role_med = {
-        str(role): round(float(val), 2)
-        for role, val in df.groupby("JobRole")["MonthlyIncome"].median().items()
-    }
-    edu_med = {
-        str(int(edu)): round(float(val), 2)
-        for edu, val in df.groupby("Education")["MonthlyIncome"].median().items()
-    }
-    cat_options = {col: sorted(df[col].dropna().astype(str).unique().tolist()) for col in CATEGORICAL_FEATURES}
     num_ranges = {
         col: {"min": int(df[col].min()), "max": int(df[col].max()), "median": defaults[col]}
         for col in NUMERIC_FEATURES
+        if col in df.columns and df[col].notna().any()
     }
+    overall_med = round(float(df["MonthlyIncome"].median()), 2) if "MonthlyIncome" in df.columns else 4919.0
 
     return {
         "defaults": defaults,
         "categorical_options": cat_options,
         "numeric_ranges": num_ranges,
-        "overall_median_income": round(float(df["MonthlyIncome"].median()), 2),
+        "overall_median_income": overall_med,
         "role_level_median_income": role_level_med,
         "role_median_income": role_med,
         "education_median_income": edu_med,
     }
 
 
-def main() -> None:
-    MODELS_DIR.mkdir(parents=True, exist_ok=True)
-    df = pd.read_csv(DATA_PATH)
+def align_model_dataframe(df: pd.DataFrame, fallback_defaults: dict[str, Any] | None = None) -> tuple[pd.DataFrame, list[str]]:
+    """Ensure all 30 predictive features exist cleanly without NaNs."""
+    work = df.copy()
+    missing_cols: list[str] = []
+    fb = fallback_defaults or {}
 
-    X = df[ALL_MODEL_FEATURES].copy()
+    for col in NUMERIC_FEATURES:
+        if col not in work.columns:
+            missing_cols.append(col)
+            work[col] = fb.get(col, 0)
+        else:
+            work[col] = pd.to_numeric(work[col], errors="coerce")
+            fill_val = work[col].median() if work[col].notna().any() else fb.get(col, 0)
+            work[col] = work[col].fillna(fill_val)
+
+    for col in CATEGORICAL_FEATURES:
+        if col not in work.columns:
+            missing_cols.append(col)
+            work[col] = str(fb.get(col, "Unknown"))
+        else:
+            mode_val = str(work[col].mode().iloc[0]) if work[col].dropna().size > 0 else str(fb.get(col, "Unknown"))
+            work[col] = work[col].fillna(mode_val).astype(str)
+
+    return work, missing_cols
+
+
+def train_and_evaluate_dataset(
+    df_raw: pd.DataFrame,
+    fallback_defaults: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Train all 13 models, compute metrics, EDA, Data Info, and benchmarks dynamically."""
+    df = df_raw.copy()
+    if TARGET_COL not in df.columns:
+        raise ValueError("Dataset must contain an 'Attrition' column to train supervised models.")
+
+    df[TARGET_COL] = normalize_attrition_series(df[TARGET_COL])
+    df = df[df[TARGET_COL].isin(["Yes", "No"])].reset_index(drop=True)
+    if len(df) < 20:
+        raise ValueError("At least 20 labeled rows are required to train and evaluate the 13 models.")
+
     y = (df[TARGET_COL] == "Yes").astype(int).values
+    unique_classes, counts = np.unique(y, return_counts=True)
+    if len(unique_classes) < 2 or counts.min() < 2:
+        raise ValueError("Both 'Yes' and 'No' Attrition classes (at least 2 samples each) are required.")
+
+    work, missing_cols = align_model_dataframe(df, fallback_defaults)
+    X = work[ALL_MODEL_FEATURES].copy()
 
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.20, stratify=y, random_state=42
@@ -185,41 +256,23 @@ def main() -> None:
         res = evaluate_model(name, model_type, pipe, X_test, y_test)
         metrics_list.append(res)
         trained_pipelines[name] = pipe
-        print(
-            f"[{model_type:14s}] {name:34s} | Acc={res['accuracy']:.4f} | "
-            f"F1={res['f1_score']:.4f} | ROC-AUC={res['roc_auc']:.4f} | RMSE={res['rmse']:.4f}"
-        )
 
-    # Sort metrics table by ROC-AUC descending
     metrics_list.sort(key=lambda m: (m["roc_auc"], m["f1_score"]), reverse=True)
-
-    # Select best classification model by ROC-AUC for primary probability predictions
     best_cls = next(m for m in metrics_list if m["type"] == "Classification")
     best_model_name = best_cls["model"]
 
-    # Fit final best model and calibrated Logistic Regression on full dataset?
-    # Keep split-trained model or fit on full dataset for deployment:
-    # Let's fit the production deployment model on the full dataset using the winning architecture,
-    # and also keep Logistic Regression's standardized feature weights for interpretability.
     best_estimator = dict((n, est) for n, _, est in get_13_models())[best_model_name]
     prod_pipeline = Pipeline([("preprocessor", build_preprocessor()), ("model", best_estimator)])
     prod_pipeline.fit(X, y)
-    joblib.dump(
-        {"model_name": best_model_name, "pipeline": prod_pipeline},
-        MODELS_DIR / "best_model.joblib",
-    )
 
-    # Also save an un-balanced Logistic Regression probability pipeline for smooth calibration
     lr_prod = Pipeline(
         [
             ("preprocessor", build_preprocessor()),
-            ("model", LogisticRegression(max_iter=2000, random_state=42)),
+            ("model", LogisticRegression(max_iter=1500, random_state=42)),
         ]
     )
     lr_prod.fit(X, y)
-    joblib.dump(lr_prod, MODELS_DIR / "calibrated_lr.joblib")
 
-    # Extract top feature importances from Random Forest Classifier for insights
     rf_pipe = trained_pipelines["Random Forest Classifier"]
     feat_names = rf_pipe.named_steps["preprocessor"].get_feature_names_out()
     importances = rf_pipe.named_steps["model"].feature_importances_
@@ -232,35 +285,72 @@ def main() -> None:
         reverse=True,
     )[:15]
 
-    benchmarks = compute_benchmarks_and_defaults(df)
+    benchmarks = compute_benchmarks_and_defaults(work, fallback_defaults)
     data_info = compute_data_info(df)
     eda_payload = compute_eda_payload(df)
 
-    with open(MODELS_DIR / "all_models_metrics.json", "w", encoding="utf-8") as f:
-        json.dump(
-            {
-                "best_model_name": best_model_name,
-                "train_size": int(len(X_train)),
-                "test_size": int(len(X_test)),
-                "models": metrics_list,
-                "top_feature_importances": top_feats,
-            },
-            f,
-            indent=2,
+    metrics_data = {
+        "best_model_name": best_model_name,
+        "train_size": int(len(X_train)),
+        "test_size": int(len(X_test)),
+        "models": metrics_list,
+        "top_feature_importances": top_feats,
+    }
+
+    return {
+        "best_model_name": best_model_name,
+        "best_pipeline": prod_pipeline,
+        "lr_pipeline": lr_prod,
+        "metrics_data": metrics_data,
+        "benchmarks": benchmarks,
+        "data_info": data_info,
+        "eda": eda_payload,
+        "missing_columns_filled": missing_cols,
+        "cleaned_df": df,
+    }
+
+
+def main() -> None:
+    MODELS_DIR.mkdir(parents=True, exist_ok=True)
+    df = pd.read_csv(DATA_PATH)
+    bundle = train_and_evaluate_dataset(df)
+
+    for res in bundle["metrics_data"]["models"]:
+        print(
+            f"[{res['type']:14s}] {res['model']:34s} | Acc={res['accuracy']:.4f} | "
+            f"F1={res['f1_score']:.4f} | ROC-AUC={res['roc_auc']:.4f} | RMSE={res['rmse']:.4f}"
         )
 
+    joblib.dump(
+        {"model_name": bundle["best_model_name"], "pipeline": bundle["best_pipeline"]},
+        MODELS_DIR / "best_model.joblib",
+    )
+    joblib.dump(bundle["lr_pipeline"], MODELS_DIR / "calibrated_lr.joblib")
+
+    with open(MODELS_DIR / "all_models_metrics.json", "w", encoding="utf-8") as f:
+        json.dump(bundle["metrics_data"], f, indent=2)
+
     with open(MODELS_DIR / "benchmarks.json", "w", encoding="utf-8") as f:
-        json.dump(benchmarks, f, indent=2)
+        json.dump(bundle["benchmarks"], f, indent=2)
 
     with open(MODELS_DIR / "eda_summary.json", "w", encoding="utf-8") as f:
-        json.dump({"data_info": data_info, "eda": eda_payload}, f, indent=2)
+        json.dump({"data_info": bundle["data_info"], "eda": bundle["eda"]}, f, indent=2)
 
-    # Generate a realistic sample Excel sheet (60 employees without Attrition column) for testing uploads
-    sample_yes = df[df[TARGET_COL] == "Yes"].sample(n=20, random_state=42)
-    sample_no = df[df[TARGET_COL] == "No"].sample(n=40, random_state=42)
-    sample_df = pd.concat([sample_yes, sample_no]).sample(frac=1.0, random_state=42).drop(columns=[TARGET_COL])
-    sample_df.to_excel(SAMPLE_EXCEL_PATH, index=False)
-    print(f"\nSaved best model ({best_model_name}), metrics JSON, EDA summary, and {SAMPLE_EXCEL_PATH}")
+    # Generate two sample Excel sheets:
+    # 1) sample_employees.xlsx (450 labeled rows - dynamically retrains 13 models + EDA + Top 10!)
+    # 2) sample_employees_unlabeled.xlsx (60 unlabeled rows - pure scoring mode)
+    sample_yes = df[df[TARGET_COL] == "Yes"].sample(n=100, random_state=7)
+    sample_no = df[df[TARGET_COL] == "No"].sample(n=350, random_state=7)
+    sample_labeled = pd.concat([sample_yes, sample_no]).sample(frac=1.0, random_state=7)
+    sample_labeled.to_excel(SAMPLE_EXCEL_PATH, index=False)
+
+    unlabeled_df = sample_labeled.sample(n=60, random_state=42).drop(columns=[TARGET_COL])
+    unlabeled_df.to_excel(DATA_PATH.parent / "sample_employees_unlabeled.xlsx", index=False)
+
+    print(
+        f"\nSaved best model ({bundle['best_model_name']}), metrics JSON, EDA summary, "
+        f"{SAMPLE_EXCEL_PATH}, and sample_employees_unlabeled.xlsx"
+    )
 
 
 if __name__ == "__main__":

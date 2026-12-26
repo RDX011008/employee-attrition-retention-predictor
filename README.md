@@ -15,8 +15,10 @@ An end-to-end machine learning web application and Google Colab notebook built s
 
 ## Key Features (Two-Tab Web Dashboard)
 
-### Tab 1: Excel Upload, Top 10 High-Risk Employees, Data Info & EDA
-- **Batch Excel Risk Scanner**: Upload `.xlsx`, `.xls`, or `.csv` HR sheets (or run the bundled `data/sample_employees.xlsx`) to rank the **Top 10 individuals at highest attrition risk** with retention percentages and risk drivers.
+### Tab 1: Dynamic Excel Upload, Top 10 High-Risk Employees, Data Info & EDA
+- **Dynamic Excel Risk Scanner**: Upload any `.xlsx`, `.xls`, or `.csv` HR sheet with these attributes (or run the bundled `data/sample_employees.xlsx`).
+  - If the uploaded sheet includes `Attrition` (`Yes`/`No`), the app **dynamically retrains all 13 models**, updates the **13-model benchmark table**, recomputes all **EDA charts**, refreshes **Data Info & DataFrame**, and scores the **Top 10 highest-risk employees** from your uploaded data.
+  - If the uploaded sheet is unlabeled (no `Attrition` column), it scores all rows, updates **Data Info & DataFrame**, updates **EDA using predicted risk groups**, and ranks the **Top 10 highest-risk employees**.
 - **Data Frame & Data Info Explorer**: Inspect dataset dimensions, column dtypes, non-null counts, means/modes, constant columns (`EmployeeCount`, `Over18`, `StandardHours`), and search/filter records.
 - **Exploratory Data Analysis (EDA)**:
   - **Visual Representation of the Database**: Attrition split donut, department headcount breakdown, and top numerical correlations with attrition.

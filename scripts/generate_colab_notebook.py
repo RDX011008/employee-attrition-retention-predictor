@@ -74,13 +74,18 @@ plt.rcParams["figure.dpi"] = 110"""
     )
 
     cells.append(
-        nbf.v4.new_markdown_cell("## 1. Load Dataset & Inspect Data Info / DataFrame")
+        nbf.v4.new_markdown_cell(
+            """## 1. Load Dataset (or Upload Your Own Excel File) & Inspect Data Info
+Set `USE_COLAB_UPLOAD = True` in Google Colab to upload your own `.xlsx` / `.csv` file; all EDA charts, all 13 models, and Top 10 predictions will automatically adapt to your uploaded file."""
+        )
     )
 
     cells.append(
         nbf.v4.new_code_cell(
-            """# Load from local path if cloned, else directly from GitHub raw URL (for Google Colab)
+            """# Load uploaded file in Colab, or fall back to repository dataset
 from pathlib import Path
+
+USE_COLAB_UPLOAD = False  # Set True in Colab to upload your own .xlsx / .csv
 
 LOCAL_CSV = Path("data/employee_attrition.csv")
 if not LOCAL_CSV.exists():
@@ -91,7 +96,15 @@ GITHUB_RAW_URL = (
     "main/data/employee_attrition.csv"
 )
 
-df = pd.read_csv(LOCAL_CSV if LOCAL_CSV.exists() else GITHUB_RAW_URL)
+if USE_COLAB_UPLOAD:
+    from google.colab import files
+    uploaded = files.upload()
+    fname = next(iter(uploaded.keys()))
+    df = pd.read_excel(fname) if fname.lower().endswith((".xlsx", ".xls")) else pd.read_csv(fname)
+    print(f"Loaded uploaded file: {fname}")
+else:
+    df = pd.read_csv(LOCAL_CSV if LOCAL_CSV.exists() else GITHUB_RAW_URL)
+
 print(f"Dataset Shape: {df.shape[0]} rows x {df.shape[1]} columns")
 print(f"Missing Values: {df.isna().sum().sum()} | Duplicate Rows: {df.duplicated().sum()}")
 df.head()"""

@@ -10,6 +10,7 @@
     "attrition_no": 1233,
     "attrition_rate_pct": 16.12,
     "retention_rate_pct": 83.88,
+    "has_attrition_col": true,
     "constant_columns": [
       "EmployeeCount",
       "Over18",
@@ -663,7 +664,7 @@
           "26-32",
           "33-40",
           "41-48",
-          "49-60"
+          "49-60+"
         ],
         "total": [
           123,
