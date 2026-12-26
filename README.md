@@ -13,8 +13,8 @@ An end-to-end machine learning web application and Google Colab notebook built s
 - **Open directly in Google Colab (Launches Live Web App + Interactive Plotly & `ipywidgets` Workbench):** [Employee_Attrition_Classification_Regression.ipynb](https://colab.research.google.com/github/RDX011008/employee-attrition-retention-predictor/blob/main/notebooks/Employee_Attrition_Classification_Regression.ipynb)
 
 ### What Runs Inside Google Colab
-1. **Live Website inside Colab**: Boots the FastAPI backend (`app.py`) on Colab and opens the complete two-tab TalentGuard website both inline inside the notebook cell and in a dedicated browser tab via Colab's HTTPS proxy.
-2. **Interactive Python Workbench**: Includes 1M+ row safe loading (`baseline`, `sample_excel`, `extended_5000`, `colab_upload`, or Drive paths), 4-tile Schema Health cards, interactive cursor-hover Plotly EDA + automatic storytelling insights, 13-Model Champion Arena + ROC curves, styled Top 3 Podium + Top 10 Risk Meter table, and a real-time `ipywidgets` Tab 2 Retention Simulator with live gauge dial.
+1. **Smooth Gradio Web App (`gradio_app.py` with `share=True`)**: Launches the complete two-tab TalentGuard website using native Gradio components (`gr.Tabs`, `gr.File`, `gr.Plot`, `gr.Dataframe`, `gr.Slider`, `gr.Radio`, `gr.HTML`) and generates a fast public `*.gradio.live` link — including dynamic Excel uploads, Top 10 Podium & Risk Meter table, interactive Plotly EDA + stories, all 13 models, and live Tab 2 retention simulation.
+2. **Optional Python Workbench Cells**: Also includes standalone interactive Plotly EDA, Schema Health cards, 13-Model Champion Arena, Top 10 tables, and `ipywidgets` simulator cells below the Gradio launcher.
 
 ---
 

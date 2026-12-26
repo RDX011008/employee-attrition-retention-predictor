@@ -12,42 +12,49 @@ def build_notebook() -> nbf.NotebookNode:
 
     cells.append(
         nbf.v4.new_markdown_cell(
-            """# TalentGuard — Employee Attrition & Workforce Retention Workbench
+            """# TalentGuard — Employee Attrition & Workforce Retention (Gradio Web App + Colab Workbench)
 
-In IT teams, losing talent within the first **1 to 2 years** stalls delivery and drives up replacement hiring costs. This notebook brings the full **TalentGuard** system straight into Google Colab across the two core drivers in the 35-attribute IBM HR dataset:
+In IT teams, losing talent within the first **1 to 2 years** stalls delivery and drives up replacement hiring costs. This notebook brings the complete **TalentGuard** dashboard straight into Google Colab using **Gradio** (smooth, responsive, zero iframe lag) across all 35 attributes:
 
 1. **Workplace Policies, Environment & Commute Friction** (`DistanceFromHome`, `OverTime`, `EnvironmentSatisfaction`, `WorkLifeBalance`, `JobSatisfaction`)
 2. **Pay Alignment Relative to Skills, Education & Peers** (`MonthlyIncome`, `JobLevel`, `Education`, `PercentSalaryHike`, `YearsAtCompany`)
 
-### Two Ways to Work Inside This Notebook
-- **Section 1 — Launch the Full Live Website in Colab**: Boots our real FastAPI backend on Colab's VM and opens the complete TalentGuard two-tab web dashboard inline (and in a full browser tab) with drag-and-drop Excel uploads, animated ML pipeline progress, interactive hover stories, and Tab 2 simulation.
-- **Sections 2 to 6 — Colab Interactive Workbench**: Uses the exact production Python modules (`src/`) with **1,000,000+ row safe** chunked scoring, 4-tile **Schema Health cards**, cursor-hover **Plotly EDA + dynamic storytelling**, **13-Model Champion Arena & unified scorecard**, styled **Top 3 Podium + Top 10 Risk Meter table**, and a **live `ipywidgets` Retention Simulator**."""
+### How to Run
+- **Run Section 1 (Single Cell below)** to install dependencies, sync the repository, and launch the full two-tab **TalentGuard Gradio Website** with a public `*.gradio.live` URL (`share=True`).
+- *(Optional)* Stop Section 1 if you want to run Sections **2–6** individually as standalone Python analytics cells below."""
         )
     )
 
     cells.append(
         nbf.v4.new_code_cell(
-            """# Section 0: Sync TalentGuard repository, verify dependencies & load baseline artifacts
+            """# ONE-CELL LAUNCHER: Install packages, sync TalentGuard repo & start Gradio UI with share=True
 import importlib.util
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+subprocess.check_call([
+    sys.executable, "-m", "pip", "install", "-q",
+    "gradio>=5.0.0", "plotly>=5.24.0", "xgboost>=2.1.0",
+    "openpyxl>=3.1.2", "pandas>=2.2.0", "numpy>=1.26.0",
+    "scikit-learn>=1.5.0", "joblib>=1.4.0", "ipywidgets>=8.1.0",
+])
+
 REPO_URL = "https://github.com/RDX011008/employee-attrition-retention-predictor.git"
 COLAB_DIR = Path("/content/employee-attrition-retention-predictor")
 
 cwd = Path.cwd().resolve()
-if (cwd / "app.py").exists() and (cwd / "src" / "train_models.py").exists():
+if (cwd / "gradio_app.py").exists() and (cwd / "src" / "train_models.py").exists():
     PROJECT_ROOT = cwd
-elif (cwd.parent / "app.py").exists() and (cwd.parent / "src" / "train_models.py").exists():
+elif (cwd.parent / "gradio_app.py").exists() and (cwd.parent / "src" / "train_models.py").exists():
     PROJECT_ROOT = cwd.parent
 else:
     if not COLAB_DIR.exists():
         print(f"Cloning TalentGuard into {COLAB_DIR}...")
         subprocess.run(["git", "clone", "--depth", "1", REPO_URL, str(COLAB_DIR)], check=True)
     else:
-        print(f"Refreshing checkout in {COLAB_DIR}...")
+        print(f"Updating TalentGuard checkout in {COLAB_DIR}...")
         subprocess.run(["git", "-C", str(COLAB_DIR), "pull", "--ff-only"], check=False)
     PROJECT_ROOT = COLAB_DIR
 
@@ -55,155 +62,19 @@ os.chdir(PROJECT_ROOT)
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-# Install only packages missing from the current environment
-required = {
-    "fastapi": "fastapi>=0.115.0",
-    "uvicorn": "uvicorn>=0.32.0",
-    "multipart": "python-multipart>=0.0.12",
-    "plotly": "plotly>=5.24.0",
-    "ipywidgets": "ipywidgets>=8.1.0",
-    "openpyxl": "openpyxl>=3.1.2",
-    "xgboost": "xgboost>=2.1.0",
-    "joblib": "joblib>=1.4.0",
-}
-missing_pkgs = [spec for mod, spec in required.items() if importlib.util.find_spec(mod) is None]
-if missing_pkgs:
-    print("Installing missing packages:", ", ".join(missing_pkgs))
-    subprocess.check_call([sys.executable, "-m", "pip", "install", "-q", *missing_pkgs])
-
 models_ready = all(
     (PROJECT_ROOT / "models" / fname).exists()
-    for fname in (
-        "best_model.joblib",
-        "calibrated_lr.joblib",
-        "all_models_metrics.json",
-        "benchmarks.json",
-        "eda_summary.json",
-    )
+    for fname in ("best_model.joblib", "calibrated_lr.joblib", "all_models_metrics.json", "benchmarks.json", "eda_summary.json")
 )
 if not models_ready:
     print("First-time setup: training baseline 13-model artifacts...")
     from src.train_models import main as train_baseline_main
     train_baseline_main()
 
-print(f"Environment ready | Workspace: {PROJECT_ROOT}")"""
-        )
-    )
+from gradio_app import build_gradio_app
 
-    cells.append(
-        nbf.v4.new_markdown_cell(
-            """## 1. Open the Live TalentGuard Website Inside Google Colab
-Run this cell to launch the complete **TalentGuard Web App** (`app.py` + `static/`) directly on the Colab runtime. You get both a button to open the full website in its own browser tab and an embedded interactive window right below."""
-        )
-    )
-
-    cells.append(
-        nbf.v4.new_code_cell(
-            """# Boot FastAPI / Uvicorn and render the full TalentGuard website directly inside Colab
-import socket
-import subprocess
-import sys
-import time
-import urllib.request
-from pathlib import Path
-from IPython.display import HTML, IFrame, display
-
-def _port_open(port: int) -> bool:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.settimeout(0.4)
-        return sock.connect_ex(("127.0.0.1", port)) == 0
-
-def _is_talentguard_alive(port: int) -> bool:
-    try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/overview", timeout=1.5) as resp:
-            return resp.status == 200 and b"data_info" in resp.read(256)
-    except Exception:
-        return False
-
-APP_PORT = next(
-    (p for p in (8000, 8001, 8002, 8010) if (not _port_open(p)) or _is_talentguard_alive(p)),
-    8011,
-)
-
-if _is_talentguard_alive(APP_PORT):
-    print(f"Reusing running TalentGuard server on http://127.0.0.1:{APP_PORT}")
-else:
-    log_path = PROJECT_ROOT / "colab_server.log"
-    _tg_log = open(log_path, "w", encoding="utf-8")
-    _TG_SERVER_PROC = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "app:app", "--host", "127.0.0.1", "--port", str(APP_PORT)],
-        cwd=str(PROJECT_ROOT),
-        stdout=_tg_log,
-        stderr=subprocess.STDOUT,
-    )
-    for _ in range(45):
-        if _is_talentguard_alive(APP_PORT):
-            break
-        time.sleep(0.4)
-    else:
-        tail = log_path.read_text(encoding="utf-8")[-1500:] if log_path.exists() else ""
-        raise RuntimeError(f"TalentGuard server did not start on port {APP_PORT}.\\n{tail}")
-    print(f"Started TalentGuard server on http://127.0.0.1:{APP_PORT}")
-
-try:
-    from google.colab import output as colab_output  # type: ignore
-
-    proxy_url = ""
-    try:
-        proxy_url = str(colab_output.eval_js(f"google.colab.kernel.proxyPort({APP_PORT})"))
-        if proxy_url and not proxy_url.endswith("/"):
-            proxy_url += "/"
-    except Exception:
-        proxy_url = ""
-
-    tab_btn = (
-        f'<a href="{proxy_url}" target="_blank" rel="noopener noreferrer" '
-        'style="background:#2563eb;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;'
-        'padding:12px 20px;border-radius:10px;white-space:nowrap;display:inline-block">'
-        "Open Website in Full Browser Tab &rarr;</a>"
-        if proxy_url
-        else ""
-    )
-
-    display(
-        HTML(
-            f'''
-            <div style="font-family:Inter,Arial,sans-serif;background:linear-gradient(135deg,#0f172a,#1e293b);
-                        color:#f8fafc;padding:20px 24px;border-radius:14px;margin:8px 0 14px;
-                        display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px;
-                        box-shadow:0 8px 24px rgba(15,23,42,.18)">
-              <div>
-                <div style="font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#60a5fa">
-                  Live TalentGuard Web Server &middot; Port {APP_PORT}
-                </div>
-                <div style="font-size:20px;font-weight:800;margin-top:4px">
-                  Full Interactive Website Running in Colab
-                </div>
-                <div style="font-size:14px;color:#cbd5e1;margin-top:4px">
-                  Upload sheets, hover EDA story charts, compare 13 models, or simulate employee profiles live below.
-                </div>
-              </div>
-              {tab_btn}
-            </div>
-            '''
-        )
-    )
-    colab_output.serve_kernel_port_as_iframe(APP_PORT, path="/", height="920")
-except ImportError:
-    local_url = f"http://127.0.0.1:{APP_PORT}/"
-    display(
-        HTML(
-            f'''
-            <div style="font-family:Inter,Arial,sans-serif;background:#eff6ff;border:1px solid #bfdbfe;
-                        padding:14px 18px;border-radius:10px;margin-bottom:10px;font-size:14px;color:#1e3a8a">
-              <strong>Local Jupyter mode:</strong> Website live at
-              <a href="{local_url}" target="_blank" style="font-weight:700">{local_url}</a>.
-              When opened inside Google Colab, this cell uses Colab's native HTTPS proxy automatically.
-            </div>
-            '''
-        )
-    )
-    display(IFrame(src=local_url, width="100%", height=860))"""
+demo, launch_kwargs = build_gradio_app()
+demo.queue().launch(share=True, debug=False, **launch_kwargs)"""
         )
     )
 
