@@ -496,15 +496,15 @@ async function handleUploadSuccess(data) {
         <td><span class="rank-circle ${rankClass}">${emp.rank}</span></td>
         <td>
           <strong>Emp #${emp.employee_number}</strong><br />
-          <small style="color:#475569">${emp.job_role} (${emp.department})</small>
+          <small style="color:#475569;font-size:13.5px">${emp.job_role} (${emp.department})</small>
         </td>
         <td>
           <strong>$${emp.monthly_income.toLocaleString()}/mo</strong><br />
-          <small style="color:#475569">${emp.distance_from_home} km travel</small>
+          <small style="color:#475569;font-size:13.5px">${emp.distance_from_home} km travel</small>
         </td>
         <td>
           <span class="badge ${emp.over_time === "Yes" ? "badge-high" : "badge-low"}">OT: ${emp.over_time}</span>
-          <div style="font-size:12px;color:#475569;margin-top:3px">${emp.years_at_company} yrs tenure</div>
+          <div style="font-size:13.5px;color:#475569;margin-top:3px">${emp.years_at_company} yrs tenure</div>
         </td>
         <td>
           <div class="risk-meter-wrap">
@@ -647,8 +647,8 @@ function renderModelsTable(report) {
             </div>
           </td>
           <td>
-            <span style="font-size:12.5px">R² ${m.r2_score.toFixed(3)}</span><br />
-            <small style="color:#475569">MAE ${m.mae.toFixed(3)} &middot; RMSE ${m.rmse.toFixed(3)}</small>
+            <span style="font-size:14px">R² ${m.r2_score.toFixed(3)}</span><br />
+            <small style="color:#475569;font-size:13.5px">MAE ${m.mae.toFixed(3)} &middot; RMSE ${m.rmse.toFixed(3)}</small>
           </td>
         </tr>`;
       })
@@ -683,7 +683,7 @@ function renderModelsTable(report) {
 
   drawRows();
 
-  const layoutBase = { margin: { t: 42, b: 95, l: 52, r: 16 }, font: { family: "Inter, sans-serif", size: 11 } };
+  const layoutBase = { margin: { t: 42, b: 95, l: 52, r: 16 }, font: { family: "Inter, sans-serif", size: 12.5 } };
 
   Plotly.newPlot(
     "chartModelBars",
@@ -750,8 +750,8 @@ function renderModelsTable(report) {
       title: "ROC Curves (Top 6 Models)",
       xaxis: { title: "False Positive Rate" },
       yaxis: { title: "True Positive Rate" },
-      font: { family: "Inter, sans-serif", size: 11 },
-      legend: { font: { size: 10 }, x: 0.42, y: 0.08 },
+      font: { family: "Inter, sans-serif", size: 12.5 },
+      legend: { font: { size: 11.5 }, x: 0.42, y: 0.08 },
     },
     { responsive: true, displayModeBar: false }
   );
@@ -916,7 +916,7 @@ function renderAllEDACharts(eda, info) {
   const db = eda.database_overview;
   const e8 = eda.essential_8;
   const cfg = { responsive: true, displayModeBar: false };
-  const font = { family: "Inter, sans-serif", size: 11 };
+  const font = { family: "Inter, sans-serif", size: 12.5 };
   const overallRate = renderEdaSpotlightsAndStories(eda, info);
 
   const splitLabels = Object.keys(db.attrition_split);
