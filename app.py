@@ -286,6 +286,18 @@ async def download_sample_excel() -> FileResponse:
     )
 
 
+@app.get("/api/extended-5000-excel")
+async def download_extended_5000_excel() -> FileResponse:
+    extended_path = BASE_DIR / "data" / "extended_employees_5000.xlsx"
+    if not extended_path.exists():
+        raise HTTPException(status_code=404, detail="Extended 5,000-row Excel file not found.")
+    return FileResponse(
+        path=str(extended_path),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename="extended_employees_5000.xlsx",
+    )
+
+
 @app.post("/api/analyze-sample-excel")
 async def analyze_sample_excel() -> dict[str, Any]:
     """Load bundled sample_employees.xlsx and dynamically retrain + score."""
