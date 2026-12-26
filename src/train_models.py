@@ -202,29 +202,35 @@ def compute_benchmarks_and_defaults(df: pd.DataFrame, fallback_defaults: dict[st
 
 
 def align_model_dataframe(df: pd.DataFrame, fallback_defaults: dict[str, Any] | None = None) -> tuple[pd.DataFrame, list[str]]:
-    """Ensure all 30 predictive features exist cleanly without NaNs."""
-    work = df.copy()
+    """Ensure all 30 predictive features exist cleanly without copying extra columns."""
+    cols_dict: dict[str, Any] = {}
     missing_cols: list[str] = []
     fb = fallback_defaults or {}
+    n = len(df)
+    stride = max(1, n // 100_000)
 
     for col in NUMERIC_FEATURES:
-        if col not in work.columns:
+        if col not in df.columns:
             missing_cols.append(col)
-            work[col] = fb.get(col, 0)
+            cols_dict[col] = np.full(n, float(fb.get(col, 0)), dtype=np.float32)
         else:
-            work[col] = pd.to_numeric(work[col], errors="coerce")
-            fill_val = work[col].median() if work[col].notna().any() else fb.get(col, 0)
-            work[col] = work[col].fillna(fill_val)
+            s = pd.to_numeric(df[col], errors="coerce")
+            sample_s = s if n <= 100_000 else s.iloc[::stride]
+            fill_val = float(sample_s.median()) if sample_s.notna().any() else float(fb.get(col, 0))
+            cols_dict[col] = s.fillna(fill_val).to_numpy(dtype=np.float32)
 
     for col in CATEGORICAL_FEATURES:
-        if col not in work.columns:
+        if col not in df.columns:
             missing_cols.append(col)
-            work[col] = str(fb.get(col, "Unknown"))
+            cols_dict[col] = pd.Series([str(fb.get(col, "Unknown"))] * n, index=df.index)
         else:
-            mode_val = str(work[col].mode().iloc[0]) if work[col].dropna().size > 0 else str(fb.get(col, "Unknown"))
-            work[col] = work[col].fillna(mode_val).astype(str)
+            s = df[col]
+            sample_s = s if n <= 100_000 else s.iloc[::stride]
+            non_na = sample_s.dropna()
+            mode_val = str(non_na.mode().iloc[0]) if len(non_na) > 0 else str(fb.get(col, "Unknown"))
+            cols_dict[col] = s.fillna(mode_val).astype(str)
 
-    return work, missing_cols
+    return pd.DataFrame(cols_dict, index=df.index), missing_cols
 
 
 def train_and_evaluate_dataset(
@@ -232,22 +238,30 @@ def train_and_evaluate_dataset(
     fallback_defaults: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Train all 13 models, compute metrics, EDA, Data Info, and benchmarks dynamically."""
-    df = df_raw.copy()
-    if TARGET_COL not in df.columns:
+    if TARGET_COL not in df_raw.columns:
         raise ValueError("Dataset must contain an 'Attrition' column to train supervised models.")
 
-    df[TARGET_COL] = normalize_attrition_series(df[TARGET_COL])
-    df = df[df[TARGET_COL].isin(["Yes", "No"])].reset_index(drop=True)
+    norm_target = normalize_attrition_series(df_raw[TARGET_COL])
+    valid_mask = norm_target.isin(["Yes", "No"])
+    if bool(valid_mask.all()):
+        df = df_raw
+        if not df[TARGET_COL].equals(norm_target):
+            df = df_raw.copy()
+            df[TARGET_COL] = norm_target
+    else:
+        df = df_raw.loc[valid_mask].copy()
+        df[TARGET_COL] = norm_target.loc[valid_mask]
+
     if len(df) < 20:
         raise ValueError("At least 20 labeled rows are required to train and evaluate the 13 models.")
 
-    y = (df[TARGET_COL] == "Yes").astype(int).values
+    y = (df[TARGET_COL] == "Yes").to_numpy(dtype=np.uint8)
     unique_classes, counts = np.unique(y, return_counts=True)
     if len(unique_classes) < 2 or counts.min() < 2:
         raise ValueError("Both 'Yes' and 'No' Attrition classes (at least 2 samples each) are required.")
 
     work, missing_cols = align_model_dataframe(df, fallback_defaults)
-    X = work[ALL_MODEL_FEATURES].copy()
+    X = work[ALL_MODEL_FEATURES]
 
     # For large datasets (>3,500 rows), run 13-model benchmark on a stratified 3,500-row slice
     # so O(n^2) learners like RBF-SVC finish cleanly while keeping full-dataset EDA and scoring.
@@ -279,8 +293,8 @@ def train_and_evaluate_dataset(
     if len(X) > 6000 and best_model_name in ("Support Vector Classifier (SVC)", "K-Nearest Neighbors (KNN)"):
         X_fit, _, y_fit, _ = train_test_split(X, y, train_size=4000, stratify=y, random_state=42)
         prod_pipeline.fit(X_fit, y_fit)
-    elif len(X) > 12000:
-        X_fit, _, y_fit, _ = train_test_split(X, y, train_size=10000, stratify=y, random_state=42)
+    elif len(X) > 10_000:
+        X_fit, _, y_fit, _ = train_test_split(X, y, train_size=10_000, stratify=y, random_state=42)
         prod_pipeline.fit(X_fit, y_fit)
     else:
         prod_pipeline.fit(X, y)
@@ -291,7 +305,11 @@ def train_and_evaluate_dataset(
             ("model", LogisticRegression(max_iter=1500, class_weight="balanced", C=0.8, random_state=42)),
         ]
     )
-    lr_prod.fit(X, y)
+    if len(X) > 50_000:
+        X_lr, _, y_lr, _ = train_test_split(X, y, train_size=50_000, stratify=y, random_state=42)
+        lr_prod.fit(X_lr, y_lr)
+    else:
+        lr_prod.fit(X, y)
 
     rf_pipe = trained_pipelines["Random Forest Classifier"]
     feat_names = rf_pipe.named_steps["preprocessor"].get_feature_names_out()

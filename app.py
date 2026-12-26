@@ -69,11 +69,39 @@ STATE = _load_baseline_state()
 
 
 def _predict_probabilities(feature_df: pd.DataFrame) -> np.ndarray:
-    """Blend active winning model with balanced LR for responsive, well-calibrated risk %."""
-    best_probs = STATE["best_pipeline"].predict_proba(feature_df)[:, 1]
-    lr_probs = STATE["lr_pipeline"].predict_proba(feature_df)[:, 1]
-    blended = 0.55 * best_probs + 0.45 * lr_probs
-    return np.clip(blended, 0.01, 0.99)
+    """Blend active winning model with balanced LR in chunks so 1M+ rows stay memory-safe."""
+    n = len(feature_df)
+    if n <= 50_000:
+        best_probs = STATE["best_pipeline"].predict_proba(feature_df)[:, 1]
+        lr_probs = STATE["lr_pipeline"].predict_proba(feature_df)[:, 1]
+        blended = 0.55 * best_probs + 0.45 * lr_probs
+        return np.clip(blended, 0.01, 0.99).astype(np.float32)
+
+    out = np.empty(n, dtype=np.float32)
+    batch = 50_000
+    for start in range(0, n, batch):
+        end = min(start + batch, n)
+        chunk = feature_df.iloc[start:end]
+        best_probs = STATE["best_pipeline"].predict_proba(chunk)[:, 1]
+        lr_probs = STATE["lr_pipeline"].predict_proba(chunk)[:, 1]
+        out[start:end] = np.clip(0.55 * best_probs + 0.45 * lr_probs, 0.01, 0.99)
+    return out
+
+
+def _score_dataframe_chunked(df_src: pd.DataFrame, defaults: dict[str, Any]) -> np.ndarray:
+    """Align & score DataFrames of any size (1M+ rows) using bounded memory batches."""
+    n = len(df_src)
+    if n <= 50_000:
+        aligned_df, _ = align_model_dataframe(df_src, defaults)
+        return _predict_probabilities(aligned_df[ALL_MODEL_FEATURES])
+
+    out = np.empty(n, dtype=np.float32)
+    batch = 50_000
+    for start in range(0, n, batch):
+        end = min(start + batch, n)
+        chunk_aligned, _ = align_model_dataframe(df_src.iloc[start:end], defaults)
+        out[start:end] = _predict_probabilities(chunk_aligned[ALL_MODEL_FEATURES])
+    return out
 
 
 def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str, Any]:
@@ -111,18 +139,18 @@ def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str
         df_for_scoring = bundle["cleaned_df"]
         missing_cols = bundle["missing_columns_filled"]
     else:
-        # Unlabeled file: score rows with active model, update Data Info, Benchmarks & Predicted EDA
-        aligned_df, missing_cols = align_model_dataframe(df, fallback_defaults)
-        probs_preview = _predict_probabilities(aligned_df[ALL_MODEL_FEATURES])
-
-        df_eda = df.copy()
-        df_eda[TARGET_COL] = np.where(probs_preview >= 0.50, "Yes", "No")
+        # Unlabeled file: score rows in chunks, update Data Info, Benchmarks & Predicted EDA without copying df
+        probs_preview = _score_dataframe_chunked(df, fallback_defaults)
+        pred_attr_vec = (probs_preview >= 0.50).astype(np.uint8)
 
         STATE["dataset_name"] = filename
         STATE["retrained"] = False
         STATE["data_info"] = compute_data_info(df)
-        STATE["eda"] = compute_eda_payload(df_eda)
-        STATE["benchmarks"] = compute_benchmarks_and_defaults(aligned_df, fallback_defaults)
+        STATE["eda"] = compute_eda_payload(df, target_override=pred_attr_vec)
+        aligned_sample = df if len(df) <= 100_000 else df.iloc[:: max(1, len(df) // 100_000)]
+        STATE["benchmarks"] = compute_benchmarks_and_defaults(
+            align_model_dataframe(aligned_sample, fallback_defaults)[0], fallback_defaults
+        )
         STATE["active_df"] = df
         retrained = False
         retrain_note = (
@@ -133,8 +161,7 @@ def _process_uploaded_dataframe(df_raw: pd.DataFrame, filename: str) -> dict[str
         df_for_scoring = df
 
     defaults = STATE["benchmarks"]["defaults"]
-    aligned_score_df, _ = align_model_dataframe(df_for_scoring, defaults)
-    probs = _predict_probabilities(aligned_score_df[ALL_MODEL_FEATURES])
+    probs = _score_dataframe_chunked(df_for_scoring, defaults)
 
     total_employees = int(len(df_for_scoring))
     high_risk_count = int(np.sum(probs >= 0.55))
@@ -251,19 +278,35 @@ async def get_dataframe(
     search: str = Query(""),
     attrition: str = Query("All"),
 ) -> dict[str, Any]:
-    """Return paginated and filtered rows for the currently active DataFrame."""
-    df = STATE["active_df"].copy()
-    if attrition in ("Yes", "No") and TARGET_COL in df.columns:
-        df = df[normalize_attrition_series(df[TARGET_COL]) == attrition]
-    if search.strip():
-        q = search.strip().lower()
-        mask = df.astype(str).apply(lambda col: col.str.lower().str.contains(q, regex=False)).any(axis=1)
-        df = df[mask]
+    """Return paginated and filtered rows cleanly for any dataset size (1M+ rows safe)."""
+    df = STATE["active_df"]
+    n = len(df)
+    q = search.strip().lower()
+    use_attr = attrition in ("Yes", "No") and TARGET_COL in df.columns
 
-    total = len(df)
-    start = (page - 1) * page_size
-    end = start + page_size
-    page_df = df.iloc[start:end].fillna("")
+    if not use_attr and not q:
+        total = n
+        start = (page - 1) * page_size
+        end = start + page_size
+        page_df = df.iloc[start:end].fillna("")
+    else:
+        mask = np.ones(n, dtype=bool)
+        if use_attr:
+            mask &= (normalize_attrition_series(df[TARGET_COL]) == attrition).to_numpy()
+        if q:
+            search_mask = np.zeros(n, dtype=bool)
+            has_letters = any(ch.isalpha() for ch in q)
+            for col in df.columns:
+                if has_letters and pd.api.types.is_numeric_dtype(df[col]):
+                    continue
+                col_match = df[col].astype(str).str.lower().str.contains(q, regex=False, na=False).to_numpy()
+                search_mask |= col_match
+            mask &= search_mask
+        matched_idx = np.flatnonzero(mask)
+        total = int(len(matched_idx))
+        start = (page - 1) * page_size
+        end = start + page_size
+        page_df = df.iloc[matched_idx[start:end]].fillna("")
 
     return {
         "dataset_name": STATE["dataset_name"],
@@ -312,15 +355,12 @@ async def upload_excel(file: UploadFile = File(...)) -> dict[str, Any]:
     """Accept .xlsx, .xls, or .csv and dynamically update models, EDA, Data Info, and Top 10."""
     filename = file.filename or "uploaded_file.xlsx"
     lower_name = filename.lower()
-    raw_bytes = await file.read()
-    if not raw_bytes:
-        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-
     try:
+        file.file.seek(0)
         if lower_name.endswith(".csv"):
-            df = pd.read_csv(io.BytesIO(raw_bytes))
+            df = pd.read_csv(file.file, low_memory=False)
         elif lower_name.endswith((".xlsx", ".xls")):
-            df = pd.read_excel(io.BytesIO(raw_bytes))
+            df = pd.read_excel(file.file)
         else:
             raise HTTPException(
                 status_code=400,

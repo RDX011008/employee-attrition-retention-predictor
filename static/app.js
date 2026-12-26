@@ -191,10 +191,10 @@ function renderKPIs(uploadMeta = null) {
 }
 
 function renderDataInfo(info) {
-  document.getElementById("infoShapeBadge").textContent = `${info.rows} rows × ${info.columns} cols`;
+  document.getElementById("infoShapeBadge").textContent = `${info.rows.toLocaleString()} rows × ${info.columns} cols`;
   document.getElementById("infoMiniGrid").innerHTML = `
-    <div class="info-mini-item"><span>Missing Values</span><strong>${info.missing_values}</strong></div>
-    <div class="info-mini-item"><span>Duplicate Rows</span><strong>${info.duplicate_rows}</strong></div>
+    <div class="info-mini-item"><span>Missing Values</span><strong>${info.missing_values.toLocaleString()}</strong></div>
+    <div class="info-mini-item"><span>Duplicate Rows</span><strong>${info.duplicate_rows.toLocaleString()}</strong></div>
     <div class="info-mini-item"><span>Retention Rate</span><strong>${info.has_attrition_col ? info.retention_rate_pct + "%" : "Predicted"}</strong></div>
   `;
   const tbody = document.getElementById("dataInfoTbody");
@@ -204,8 +204,8 @@ function renderDataInfo(info) {
       <tr>
         <td><strong>${c.column}</strong>${c.is_constant ? ' <span class="badge badge-mod">const</span>' : ""}</td>
         <td><code>${c.dtype}</code></td>
-        <td>${c.non_null}</td>
-        <td>${c.unique}</td>
+        <td>${c.non_null.toLocaleString()}</td>
+        <td>${c.unique.toLocaleString()}</td>
         <td>${c.mean_or_mode}</td>
       </tr>`
     )
@@ -248,7 +248,11 @@ async function loadActiveDataFrame() {
   }
   const maxPage = Math.max(1, Math.ceil(data.total / data.page_size));
   if (DF_PAGE > maxPage) DF_PAGE = maxPage;
-  renderTableFrame(data.columns, data.rows, `Page ${data.page} of ${maxPage} (${data.total} rows)`);
+  renderTableFrame(
+    data.columns,
+    data.rows,
+    `Page ${data.page.toLocaleString()} of ${maxPage.toLocaleString()} (${data.total.toLocaleString()} rows)`
+  );
 }
 
 function renderTableFrame(columns, rows, pageText) {

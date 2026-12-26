@@ -1,4 +1,4 @@
-/* TalentGuard Client Bridge — Dispatches heavy parsing, ML training & 20k+ row scoring to ml_worker.js */
+/* TalentGuard Client Bridge — Passes lightweight File handles straight to ml_worker.js */
 
 (function () {
   const scriptSrc = document.currentScript ? document.currentScript.src : "client_engine.js";
@@ -33,11 +33,11 @@
     return worker;
   }
 
-  function callWorker(action, payload = {}, onProgress = null, transferList = []) {
+  function callWorker(action, payload = {}, onProgress = null) {
     return new Promise((resolve, reject) => {
       const reqId = seqId++;
       pending.set(reqId, { resolve, reject, onProgress });
-      getWorker().postMessage({ reqId, action, payload }, transferList);
+      getWorker().postMessage({ reqId, action, payload });
     });
   }
 
@@ -57,15 +57,11 @@
     analyzeSampleExcel(onProgress) {
       return callWorker("analyzeSampleExcel", {}, onProgress);
     },
-    async uploadExcel(file, onProgress) {
-      if (onProgress) onProgress({ stage: 1, progress: 4, label: `Loading "${file.name}" into background worker...` });
-      const buffer = await file.arrayBuffer();
-      return callWorker(
-        "uploadExcel",
-        { buffer, filename: file.name || "uploaded.xlsx" },
-        onProgress,
-        [buffer]
-      );
+    uploadExcel(file, onProgress) {
+      if (onProgress) {
+        onProgress({ stage: 1, progress: 3, label: `Streaming "${file.name}" into worker...` });
+      }
+      return callWorker("uploadExcel", { file }, onProgress);
     },
   };
 })();
