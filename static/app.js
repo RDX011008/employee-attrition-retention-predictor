@@ -4,6 +4,8 @@ let OVERVIEW = null;
 let UPLOADED_RESULT = null;
 let DF_PAGE = 1;
 let PREDICT_DEBOUNCE = null;
+let USE_STATIC_ENGINE =
+  window.location.hostname.endsWith("github.io") || window.location.protocol === "file:";
 
 const FORM_GROUPS = {
   groupRoleCommute: [
@@ -70,8 +72,19 @@ async function init() {
     btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  const res = await fetch("/api/overview");
-  OVERVIEW = await res.json();
+  if (USE_STATIC_ENGINE && window.TalentGuardClient) {
+    OVERVIEW = await window.TalentGuardClient.getOverview();
+  } else {
+    try {
+      const res = await fetch("/api/overview");
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.includes("application/json")) throw new Error("No API");
+      OVERVIEW = await res.json();
+    } catch (_) {
+      USE_STATIC_ENGINE = true;
+      OVERVIEW = await window.TalentGuardClient.getOverview();
+    }
+  }
 
   renderAllFromOverview();
   buildTab2Form();
@@ -168,10 +181,17 @@ function setupDataFrameControls() {
 }
 
 async function loadActiveDataFrame() {
-  const q = encodeURIComponent(document.getElementById("dfSearch").value);
-  const attr = encodeURIComponent(document.getElementById("dfAttritionFilter").value);
-  const res = await fetch(`/api/dataframe?page=${DF_PAGE}&page_size=12&search=${q}&attrition=${attr}`);
-  const data = await res.json();
+  const rawSearch = document.getElementById("dfSearch").value;
+  const rawAttr = document.getElementById("dfAttritionFilter").value;
+  let data;
+  if (USE_STATIC_ENGINE && window.TalentGuardClient) {
+    data = await window.TalentGuardClient.getDataFrame(DF_PAGE, 12, rawSearch, rawAttr);
+  } else {
+    const q = encodeURIComponent(rawSearch);
+    const attr = encodeURIComponent(rawAttr);
+    const res = await fetch(`/api/dataframe?page=${DF_PAGE}&page_size=12&search=${q}&attrition=${attr}`);
+    data = await res.json();
+  }
   const maxPage = Math.max(1, Math.ceil(data.total / data.page_size));
   if (DF_PAGE > maxPage) DF_PAGE = maxPage;
   renderTableFrame(data.columns, data.rows, `Page ${data.page} of ${maxPage} (${data.total} rows)`);
@@ -213,19 +233,27 @@ function setupUploadEvents() {
     const alertEl = document.getElementById("uploadAlert");
     alertEl.className = "alert info";
     alertEl.textContent = "Loading sample_employees.xlsx — retraining 13 models, recomputing EDA, and scoring Top 10...";
-    const res = await fetch("/api/analyze-sample-excel", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) {
+    try {
+      let data;
+      if (USE_STATIC_ENGINE && window.TalentGuardClient) {
+        data = await window.TalentGuardClient.analyzeSampleExcel();
+      } else {
+        const res = await fetch("/api/analyze-sample-excel", { method: "POST" });
+        data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Sample analysis failed");
+      }
+      handleUploadSuccess(data);
+    } catch (err) {
       alertEl.className = "alert error";
-      alertEl.textContent = data.detail || "Sample analysis failed";
-      return;
+      alertEl.textContent = err.message || "Sample analysis failed";
     }
-    handleUploadSuccess(data);
   });
 
   document.getElementById("btnResetBaseline").addEventListener("click", async () => {
-    const res = await fetch("/api/reset-baseline", { method: "POST" });
-    const base = await res.json();
+    const base =
+      USE_STATIC_ENGINE && window.TalentGuardClient
+        ? await window.TalentGuardClient.resetBaseline()
+        : await (await fetch("/api/reset-baseline", { method: "POST" })).json();
     OVERVIEW = base;
     UPLOADED_RESULT = null;
     DF_PAGE = 1;
@@ -247,12 +275,17 @@ async function uploadExcelFile(file) {
   alertEl.className = "alert info";
   alertEl.textContent = `Processing "${file.name}" — updating Data Info, EDA, 13 Models & Top 10 predictions...`;
 
-  const fd = new FormData();
-  fd.append("file", file);
   try {
-    const res = await fetch("/api/upload-excel", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Upload failed");
+    let data;
+    if (USE_STATIC_ENGINE && window.TalentGuardClient) {
+      data = await window.TalentGuardClient.uploadExcel(file);
+    } else {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await fetch("/api/upload-excel", { method: "POST", body: fd });
+      data = await res.json();
+      if (!res.ok) throw new Error(data.detail || "Upload failed");
+    }
     handleUploadSuccess(data);
   } catch (err) {
     alertEl.className = "alert error";
@@ -615,12 +648,17 @@ function schedulePrediction() {
 
 async function runIndividualPrediction() {
   const attributes = collectFormValues();
-  const res = await fetch("/api/predict", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ attributes }),
-  });
-  const data = await res.json();
+  let data;
+  if (USE_STATIC_ENGINE && window.TalentGuardClient) {
+    data = await window.TalentGuardClient.predict(attributes);
+  } else {
+    const res = await fetch("/api/predict", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ attributes }),
+    });
+    data = await res.json();
+  }
   renderSideForecast(data, attributes);
 }
 
@@ -699,4 +737,65 @@ function renderSideForecast(data, attributes) {
     .join("");
 }
 
-window.addEventListener("DOMContentLoaded", init);
+function setupLandingUX() {
+  const navLinksEl = document.getElementById("navLinks");
+  const navToggle = document.getElementById("navToggle");
+
+  if (navToggle && navLinksEl) {
+    navToggle.addEventListener("click", () => {
+      const open = navLinksEl.classList.toggle("open");
+      navToggle.setAttribute("aria-expanded", String(open));
+    });
+  }
+
+  const closeMobileMenu = () => {
+    if (navLinksEl && navLinksEl.classList.contains("open")) {
+      navLinksEl.classList.remove("open");
+      if (navToggle) navToggle.setAttribute("aria-expanded", "false");
+    }
+  };
+
+  document.querySelectorAll(".js-get-started").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      closeMobileMenu();
+      const target = document.getElementById("workspaceSection");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  document.querySelectorAll('a.nav-link, .hero-cta-group a[href^="#"], .footer-links a[href^="#"]').forEach((link) => {
+    link.addEventListener("click", (e) => {
+      const href = link.getAttribute("href");
+      if (!href || !href.startsWith("#")) return;
+      const target = document.querySelector(href);
+      if (target) {
+        e.preventDefault();
+        closeMobileMenu();
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    });
+  });
+
+  const revealEls = document.querySelectorAll(".reveal-on-scroll");
+  if ("IntersectionObserver" in window) {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add("is-visible");
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.14, rootMargin: "0px 0px -30px 0px" }
+    );
+    revealEls.forEach((el) => observer.observe(el));
+  } else {
+    revealEls.forEach((el) => el.classList.add("is-visible"));
+  }
+}
+
+window.addEventListener("DOMContentLoaded", () => {
+  setupLandingUX();
+  init();
+});

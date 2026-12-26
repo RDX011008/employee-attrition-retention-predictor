@@ -8,15 +8,144 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <!-- ==================== LANDING NAVBAR ==================== -->
+  <header class="site-navbar">
+    <div class="navbar-inner">
+      <a href="#home" class="nav-brand">
+        <div class="brand-icon">TG</div>
+        <span class="nav-brand-text">TalentGuard <span>AI</span></span>
+      </a>
+
+      <nav class="nav-links" id="navLinks" aria-label="Landing Navigation">
+        <a href="#home" class="nav-link active">Home</a>
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#how-it-works" class="nav-link">How It Works</a>
+        <button type="button" class="btn btn-primary nav-cta-mobile js-get-started">Get Started</button>
+      </nav>
+
+      <div class="nav-actions">
+        <button type="button" class="btn btn-primary js-get-started">Get Started</button>
+        <button type="button" id="navToggle" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== HERO SECTION ==================== -->
+  <section id="home" class="hero-section">
+    <div class="hero-glow hero-glow-left" aria-hidden="true"></div>
+    <div class="hero-glow hero-glow-right" aria-hidden="true"></div>
+    <div class="hero-inner reveal-on-scroll is-visible">
+      <span class="hero-badge">
+        <span class="hero-badge-dot"></span>
+        Workforce Retention &amp; 13-Model ML Intelligence
+      </span>
+      <h1 class="hero-title">
+        Predict Employee Attrition <span class="hero-highlight">Before Talent Walks Out</span>
+      </h1>
+      <p class="hero-subtitle">
+        Built for HR teams and managers to spot flight risks early, uncover salary or commute drivers,
+        and dynamically benchmark 13 ML models from any Excel sheet.
+      </p>
+      <div class="hero-cta-group">
+        <button type="button" class="btn btn-primary btn-lg js-get-started">
+          Get Started
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+        </button>
+        <a href="#features" class="btn btn-hero-secondary btn-lg">Learn More</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== FEATURES SECTION ==================== -->
+  <section id="features" class="landing-section">
+    <div class="landing-container">
+      <div class="landing-header reveal-on-scroll">
+        <span class="section-eyebrow">Core Capabilities</span>
+        <h2>Everything You Need to Protect Key Talent</h2>
+        <p>From automated 13-model benchmarking to individual what-if retention simulations, every view updates live with your dataset.</p>
+      </div>
+
+      <div class="features-grid">
+        <article class="feature-card reveal-on-scroll reveal-delay-1">
+          <div class="feature-icon feature-icon-blue">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V10"/><path d="M18 20V4"/><path d="M6 20v-4"/></svg>
+          </div>
+          <h3>13-Model Live Benchmark</h3>
+          <p>Auto-retrains 13 classification and regression models whenever you upload labeled HR sheets.</p>
+        </article>
+
+        <article class="feature-card reveal-on-scroll reveal-delay-2">
+          <div class="feature-icon feature-icon-red">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 11l-3 3-1.5-1.5"/></svg>
+          </div>
+          <h3>Top 10 Flight-Risk Radar</h3>
+          <p>Ranks your 10 highest-risk employees immediately with risk percentages and key turnover triggers.</p>
+        </article>
+
+        <article class="feature-card reveal-on-scroll reveal-delay-3">
+          <div class="feature-icon feature-icon-cyan">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 2a10 10 0 0 1 10 10h-10z"/></svg>
+          </div>
+          <h3>Dynamic Schema &amp; EDA</h3>
+          <p>Visualizes database distributions, correlations, and 8 essential attributes with interactive filtering.</p>
+        </article>
+
+        <article class="feature-card reveal-on-scroll reveal-delay-4">
+          <div class="feature-icon feature-icon-green">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+          </div>
+          <h3>What-If Retention Simulator</h3>
+          <p>Adjust pay, overtime, commute, and satisfaction levels to preview retention % and tailored HR actions.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== HOW IT WORKS SECTION ==================== -->
+  <section id="how-it-works" class="landing-section landing-section-alt">
+    <div class="landing-container">
+      <div class="landing-header reveal-on-scroll">
+        <span class="section-eyebrow">Simple Workflow</span>
+        <h2>How It Works in 3 Simple Steps</h2>
+        <p>Go from raw HR spreadsheets to actionable retention intelligence in under a minute.</p>
+      </div>
+
+      <div class="steps-grid">
+        <article class="step-card reveal-on-scroll reveal-delay-1">
+          <div class="step-number">01</div>
+          <h3>Upload Your Employee Excel</h3>
+          <p>Drop any <code>.xlsx</code>, <code>.xls</code>, or <code>.csv</code> workforce file below—or load our bundled 450-row or 5,000-row sample datasets.</p>
+        </article>
+
+        <article class="step-card reveal-on-scroll reveal-delay-2">
+          <div class="step-number">02</div>
+          <h3>Review EDA &amp; 13 Models</h3>
+          <p>Inspect updated schema statistics, 8 essential attribute charts, Top 10 risk alerts, and unified ROC-AUC &amp; F1 model scores.</p>
+        </article>
+
+        <article class="step-card reveal-on-scroll reveal-delay-3">
+          <div class="step-number">03</div>
+          <h3>Simulate &amp; Retain Talent</h3>
+          <p>Open any employee in the Individual Predictor tab to diagnose root causes and test targeted pay or policy adjustments.</p>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== MAIN WORKSPACE SECTION ==================== -->
+  <div id="workspaceSection" class="workspace-anchor">
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
         <div class="brand-icon">TG</div>
         <div>
-          <h1>TalentGuard AI</h1>
+          <h1>TalentGuard AI Workspace</h1>
           <p>Dynamic Workforce Retention, EDA &amp; 13-Model Attrition Intelligence</p>
         </div>
       </div>
@@ -346,11 +475,25 @@
       </div>
     </section>
   </main>
+  </div>
 
-  <footer class="footer">
-    <p>TalentGuard AI • Dynamic 13-Model Classification &amp; Regression Engine • Strictly aligned to the IBM HR Employee Attrition schema</p>
+  <footer class="footer site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <div class="brand-icon footer-icon">TG</div>
+        <span><strong>TalentGuard AI</strong> • Workforce Retention &amp; 13-Model Attrition Intelligence</span>
+      </div>
+      <div class="footer-links">
+        <a href="#home">Home</a>
+        <a href="#features">Features</a>
+        <a href="#how-it-works">How It Works</a>
+        <a href="#workspaceSection">Workspace</a>
+      </div>
+    </div>
+    <p class="footer-copy">Built strictly around the IBM HR Employee Attrition schema • Dynamic EDA, Regression &amp; Classification Analytics</p>
   </footer>
 
+  <script src="/static/client_engine.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

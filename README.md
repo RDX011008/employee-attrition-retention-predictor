@@ -8,7 +8,8 @@ An end-to-end machine learning web application and Google Colab notebook built s
 
 ---
 
-## Live Google Colab Notebook
+## Live Website & Google Colab Notebook
+- **Live Always-On Website (GitHub Pages — no local setup required):** [https://rdx011008.github.io/employee-attrition-retention-predictor/](https://rdx011008.github.io/employee-attrition-retention-predictor/)
 - **Open directly in Google Colab:** [Employee_Attrition_Classification_Regression.ipynb](https://colab.research.google.com/github/RDX011008/employee-attrition-retention-predictor/blob/main/notebooks/Employee_Attrition_Classification_Regression.ipynb)
 
 ---
