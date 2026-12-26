@@ -1332,9 +1332,8 @@ function renderSideForecast(data, attributes) {
     [
       {
         type: "indicator",
-        mode: "gauge+number",
+        mode: "gauge",
         value: data.retention_pct,
-        number: { suffix: "%", valueformat: ".1f", font: { size: 30, weight: 800 } },
         gauge: {
           axis: { range: [0, 100] },
           bar: { color: data.retention_pct >= 70 ? "#059669" : data.retention_pct >= 45 ? "#d97706" : "#dc2626" },
