@@ -89,3 +89,29 @@ def test_best_model_artifact_contains_no_legacy_blend() -> None:
     assert bundle.get("calibrated") is True
     assert isinstance(bundle["pipeline"], CalibratedClassifierCV)
     assert bundle.get("income_pipeline") is not None
+
+
+def test_train_models_does_not_overwrite_sample_datasets(tmp_path, monkeypatch) -> None:
+    """Retraining must never mutate tracked sample Excel files (reproducibility guarantee)."""
+    import hashlib
+    from pathlib import Path
+    import src.train_models as tm
+
+    tracked_samples = [
+        Path("data/sample_employees.xlsx"),
+        Path("data/sample_employees_unlabeled.xlsx"),
+    ]
+    before_hashes = {p: hashlib.sha256(p.read_bytes()).hexdigest() for p in tracked_samples if p.exists()}
+    assert len(before_hashes) >= 1
+
+    monkeypatch.setattr(tm, "ARTIFACTS_DIR", tmp_path)
+    monkeypatch.setattr(tm, "BEST_MODEL_PATH", tmp_path / "best_model.joblib")
+    monkeypatch.setattr(tm, "METRICS_JSON_PATH", tmp_path / "all_models_metrics.json")
+    monkeypatch.setattr(tm, "BENCHMARKS_PATH", tmp_path / "benchmarks.json")
+    monkeypatch.setattr(tm, "EDA_SUMMARY_PATH", tmp_path / "eda_summary.json")
+
+    tm.main()
+
+    for p, digest in before_hashes.items():
+        assert hashlib.sha256(p.read_bytes()).hexdigest() == digest, f"Retraining mutated {p}!"
+
