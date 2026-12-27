@@ -20,8 +20,9 @@ In IT teams, losing talent within the first **1 to 2 years** stalls delivery and
 2. **Pay Alignment Relative to Skills, Education & Peers** (`MonthlyIncome`, `JobLevel`, `Education`, `PercentSalaryHike`, `YearsAtCompany`)
 
 ### How to Run
-- **Run Section 1 (Single Cell below)** to install dependencies, sync the repository, and launch the full two-tab **TalentGuard Gradio Website** with a public `*.gradio.live` URL (`share=True`).
-- *(Optional)* Stop Section 1 if you want to run Sections **2–6** individually as standalone Python analytics cells below."""
+- **Step 1 — Run Section 1 (`Gradio Launcher`):** Installs dependencies, syncs the latest repository, and starts the fast **Gradio Web Dashboard** (`share=True`) in non-blocking mode so Sections **2–6** stay unlocked below it.
+- **Step 2 — Upload Your Spreadsheet in Section 1's Gradio UI:** All KPIs, Top 10 cards, Schema Health, Interactive EDA, 13 Models, and the Live Tab 2 Simulator update strictly to your uploaded file.
+- **Step 3 — *(Optional)* Refresh Sections 2–6:** If you run Sections **2–6** below after uploading in Gradio, Section 2 automatically pulls **only your uploaded dataset & trained models from Gradio** (never falling back to the 1,470-row baseline)."""
         )
     )
 
@@ -71,28 +72,43 @@ if not models_ready:
     from src.train_models import main as train_baseline_main
     train_baseline_main()
 
+import inspect
 from gradio_app import build_gradio_app
 
-demo, launch_kwargs = build_gradio_app()
-demo.queue().launch(share=True, debug=False, **launch_kwargs)"""
+if "_TG_GRADIO_DEMO" in globals() and _TG_GRADIO_DEMO is not None:
+    try:
+        _TG_GRADIO_DEMO.close()
+    except Exception:
+        pass
+
+_TG_GRADIO_DEMO, launch_kwargs = build_gradio_app()
+if "prevent_thread_lock" in inspect.signature(_TG_GRADIO_DEMO.launch).parameters:
+    launch_kwargs["prevent_thread_lock"] = True
+
+_TG_GRADIO_DEMO.queue().launch(share=True, debug=False, **launch_kwargs)
+print("\\nGradio is running live! Upload your Excel/CSV file in Tab 1 above (or via the public gradio.live URL).")
+print("After uploading in Gradio, run Sections 2–6 below (Runtime -> Run after) to view ONLY your uploaded dataset in the notebook cells.")"""
         )
     )
 
     cells.append(
         nbf.v4.new_markdown_cell(
-            """## 2. Dataset Loader, Custom Upload & Schema Health Check (1M+ Row Safe)
-Choose which dataset drives Sections **2–6**:
-- `"baseline"` — Built-in company baseline (`1,470` rows, `35` columns)
-- `"sample_excel"` — Bundled labeled test sheet (`450` rows — dynamically retrains all 13 models)
-- `"extended_5000"` — Realistic `5,000`-row synthetic HR Excel workbook
-- `"colab_upload"` — Upload any `.xlsx`, `.xls`, or `.csv` from your computer (supports both labeled sheets and unlabeled scoring sheets)
-- `"custom_path"` — Point `CUSTOM_FILE_PATH` directly to a large CSV (including **1,000,000+ row** Google Drive files)"""
+            """## 2. Dataset Loader, Gradio Upload Sync & Schema Health Check (1M+ Row Safe)
+By default `DATASET_MODE = "auto"`, which **automatically uses whatever file you uploaded inside Section 1's Gradio UI** along with its freshly retrained 13 models, EDA, and Top 10 predictions.
+
+Other optional modes:
+- `"auto"` *(Default)* — Uses your active dataset & models uploaded in **Section 1 Gradio UI** (or falls back to baseline preview if nothing has been uploaded in Gradio yet)
+- `"colab_upload"` — Upload directly from this cell using Google Colab's file picker
+- `"sample_excel"` — Bundled labeled test sheet (`450` rows)
+- `"extended_5000"` — Realistic `5,000`-row synthetic Excel sheet
+- `"custom_path"` — Point `CUSTOM_FILE_PATH` directly to a large CSV (including **1,000,000+ row** Google Drive files)
+- `"baseline"` — Force the original `1,470`-row company dataset"""
         )
     )
 
     cells.append(
         nbf.v4.new_code_cell(
-            """# Configure dataset source & run dynamic pipeline (labeled retraining or unlabeled risk scoring)
+            """# Configure dataset source & sync with Section 1 Gradio upload
 import html as _html
 import json
 import joblib
@@ -110,10 +126,9 @@ from src.train_models import (
     train_and_evaluate_dataset,
 )
 
-DATASET_MODE = "baseline"   # Options: "baseline" | "sample_excel" | "extended_5000" | "colab_upload" | "custom_path"
+DATASET_MODE = "auto"       # Recommended: "auto" syncs straight from Section 1 Gradio UI upload
 CUSTOM_FILE_PATH = ""       # Used only when DATASET_MODE == "custom_path"
 
-# Always keep baseline artifacts ready for fallbacks & unlabeled uploads
 _base_best = joblib.load(MODELS_DIR / "best_model.joblib")
 _base_lr = joblib.load(MODELS_DIR / "calibrated_lr.joblib")
 _base_metrics = json.loads((MODELS_DIR / "all_models_metrics.json").read_text(encoding="utf-8"))
@@ -136,78 +151,111 @@ def score_df_chunked(df_src: pd.DataFrame, defaults: dict, best_pipe, lr_pipe) -
         out[start:end] = np.clip(0.55 * p_best + 0.45 * p_lr, 0.01, 0.99)
     return out
 
-if DATASET_MODE == "colab_upload":
-    from google.colab import files  # type: ignore
-    uploaded = files.upload()
-    fname = next(iter(uploaded.keys()))
-    df_loaded = pd.read_excel(fname) if fname.lower().endswith((".xlsx", ".xls")) else pd.read_csv(fname, low_memory=False)
-    ACTIVE_DATASET_NAME = fname
-elif DATASET_MODE == "sample_excel":
-    df_loaded = pd.read_excel(SAMPLE_EXCEL_PATH)
-    ACTIVE_DATASET_NAME = "sample_employees.xlsx"
-elif DATASET_MODE == "extended_5000":
-    ext_path = PROJECT_ROOT / "data" / "extended_employees_5000.xlsx"
-    df_loaded = pd.read_excel(ext_path)
-    ACTIVE_DATASET_NAME = "extended_employees_5000.xlsx"
-elif DATASET_MODE == "custom_path" and CUSTOM_FILE_PATH:
-    p = Path(CUSTOM_FILE_PATH)
-    df_loaded = pd.read_excel(p) if p.suffix.lower() in (".xlsx", ".xls") else pd.read_csv(p, low_memory=False)
-    ACTIVE_DATASET_NAME = p.name
-else:
-    df_loaded = pd.read_csv(DATA_PATH)
-    ACTIVE_DATASET_NAME = "Company Baseline Dataset (employee_attrition.csv)"
+_gradio_state = None
+if DATASET_MODE == "auto":
+    try:
+        from gradio_app import get_latest_active_state
+        _gradio_state = get_latest_active_state()
+    except Exception:
+        _gradio_state = None
 
-# Check target availability & apply fast baseline load or full dynamic pipeline
-has_valid_target = False
-if TARGET_COL in df_loaded.columns:
-    norm_y = normalize_attrition_series(df_loaded[TARGET_COL])
-    valid_mask = norm_y.isin(["Yes", "No"])
-    if valid_mask.sum() >= 20:
-        vc = norm_y[valid_mask].value_counts()
-        has_valid_target = (len(vc) == 2 and vc.min() >= 2)
-
-if DATASET_MODE == "baseline":
-    ACTIVE_DF = df_loaded
-    ACTIVE_RETRAINED = False
-    ACTIVE_MODEL_NAME = _base_best["model_name"]
-    ACTIVE_BEST_PIPE = _base_best["pipeline"]
-    ACTIVE_LR_PIPE = _base_lr
-    ACTIVE_METRICS = _base_metrics
-    ACTIVE_BENCHMARKS = _base_bench
-    ACTIVE_INFO = _base_eda_json["data_info"]
-    ACTIVE_EDA = _base_eda_json["eda"]
-    STATUS_MSG = f"Loaded pre-trained baseline ({ACTIVE_INFO['rows']:,} rows). All 13 models and charts match live site defaults."
-elif has_valid_target:
-    print(f"Labeled target detected in '{ACTIVE_DATASET_NAME}' — retraining all 13 models & recomputing EDA...")
-    bundle = train_and_evaluate_dataset(df_loaded, fallback_defaults=_base_bench["defaults"])
-    ACTIVE_DF = bundle["cleaned_df"]
-    ACTIVE_RETRAINED = True
-    ACTIVE_MODEL_NAME = bundle["best_model_name"]
-    ACTIVE_BEST_PIPE = bundle["best_pipeline"]
-    ACTIVE_LR_PIPE = bundle["lr_pipeline"]
-    ACTIVE_METRICS = bundle["metrics_data"]
-    ACTIVE_BENCHMARKS = bundle["benchmarks"]
-    ACTIVE_INFO = bundle["data_info"]
-    ACTIVE_EDA = bundle["eda"]
-    STATUS_MSG = f"Retrained all 13 models live on '{ACTIVE_DATASET_NAME}'. Winning model: {ACTIVE_MODEL_NAME}."
+if _gradio_state is not None:
+    ACTIVE_DF = _gradio_state["active_df"]
+    ACTIVE_DATASET_NAME = _gradio_state["dataset_name"]
+    ACTIVE_RETRAINED = _gradio_state["retrained"]
+    ACTIVE_MODEL_NAME = _gradio_state["best_model_name"]
+    ACTIVE_BEST_PIPE = _gradio_state["best_pipeline"]
+    ACTIVE_LR_PIPE = _gradio_state["lr_pipeline"]
+    ACTIVE_METRICS = _gradio_state["metrics_data"]
+    ACTIVE_BENCHMARKS = _gradio_state["benchmarks"]
+    ACTIVE_INFO = _gradio_state["data_info"]
+    ACTIVE_EDA = _gradio_state["eda"]
+    ACTIVE_TOP_100 = list(_gradio_state.get("top_100", []))
+    STATUS_MSG = f"Synced strictly from your Section 1 Gradio upload: '{ACTIVE_DATASET_NAME}'. Zero 1,470 baseline rows mixed."
+    _BANNER_STYLE = "background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46"
 else:
-    print(f"Unlabeled sheet detected in '{ACTIVE_DATASET_NAME}' — running chunked scoring & predicted EDA...")
-    ACTIVE_DF = df_loaded
-    ACTIVE_RETRAINED = False
-    ACTIVE_MODEL_NAME = _base_best["model_name"]
-    ACTIVE_BEST_PIPE = _base_best["pipeline"]
-    ACTIVE_LR_PIPE = _base_lr
-    ACTIVE_METRICS = _base_metrics
-    preview_probs = score_df_chunked(ACTIVE_DF, _base_bench["defaults"], ACTIVE_BEST_PIPE, ACTIVE_LR_PIPE)
-    pred_vec = (preview_probs >= 0.50).astype(np.uint8)
-    ACTIVE_INFO = compute_data_info(ACTIVE_DF)
-    ACTIVE_EDA = compute_eda_payload(ACTIVE_DF, target_override=pred_vec)
-    sample_slice = ACTIVE_DF if len(ACTIVE_DF) <= 100_000 else ACTIVE_DF.iloc[:: max(1, len(ACTIVE_DF) // 100_000)]
-    ACTIVE_BENCHMARKS = compute_benchmarks_and_defaults(
-        align_model_dataframe(sample_slice, _base_bench["defaults"])[0],
-        _base_bench["defaults"],
-    )
-    STATUS_MSG = f"Scored '{ACTIVE_DATASET_NAME}' without Attrition labels using {ACTIVE_MODEL_NAME}; EDA reflects predicted >=50% risk."
+    ACTIVE_TOP_100 = None
+    if DATASET_MODE == "colab_upload":
+        from google.colab import files  # type: ignore
+        uploaded = files.upload()
+        fname = next(iter(uploaded.keys()))
+        df_loaded = pd.read_excel(fname) if fname.lower().endswith((".xlsx", ".xls")) else pd.read_csv(fname, low_memory=False)
+        ACTIVE_DATASET_NAME = fname
+    elif DATASET_MODE == "sample_excel":
+        df_loaded = pd.read_excel(SAMPLE_EXCEL_PATH)
+        ACTIVE_DATASET_NAME = "sample_employees.xlsx"
+    elif DATASET_MODE == "extended_5000":
+        ext_path = PROJECT_ROOT / "data" / "extended_employees_5000.xlsx"
+        df_loaded = pd.read_excel(ext_path)
+        ACTIVE_DATASET_NAME = "extended_employees_5000.xlsx"
+    elif DATASET_MODE == "custom_path" and CUSTOM_FILE_PATH:
+        p = Path(CUSTOM_FILE_PATH)
+        df_loaded = pd.read_excel(p) if p.suffix.lower() in (".xlsx", ".xls") else pd.read_csv(p, low_memory=False)
+        ACTIVE_DATASET_NAME = p.name
+    else:
+        df_loaded = pd.read_csv(DATA_PATH)
+        ACTIVE_DATASET_NAME = "Company Baseline Dataset (employee_attrition.csv)"
+
+    df_loaded = df_loaded.copy()
+    df_loaded.columns = [str(c).strip() for c in df_loaded.columns]
+
+    has_valid_target = False
+    if TARGET_COL in df_loaded.columns:
+        norm_y = normalize_attrition_series(df_loaded[TARGET_COL])
+        valid_mask = norm_y.isin(["Yes", "No"])
+        if valid_mask.sum() >= 20:
+            vc = norm_y[valid_mask].value_counts()
+            has_valid_target = (len(vc) == 2 and vc.min() >= 2)
+
+    if DATASET_MODE in ("baseline", "auto"):
+        ACTIVE_DF = df_loaded
+        ACTIVE_RETRAINED = False
+        ACTIVE_MODEL_NAME = _base_best["model_name"]
+        ACTIVE_BEST_PIPE = _base_best["pipeline"]
+        ACTIVE_LR_PIPE = _base_lr
+        ACTIVE_METRICS = _base_metrics
+        ACTIVE_BENCHMARKS = _base_bench
+        ACTIVE_INFO = _base_eda_json["data_info"]
+        ACTIVE_EDA = _base_eda_json["eda"]
+        if DATASET_MODE == "auto":
+            STATUS_MSG = "Previewing baseline (1,470 rows) because no file has been uploaded in Section 1 Gradio UI yet. Upload your file above and re-run Sections 2–6!"
+            _BANNER_STYLE = "background:#fefce8;border:1px solid #fde68a;color:#92400e"
+        else:
+            STATUS_MSG = f"Loaded pre-trained baseline ({ACTIVE_INFO['rows']:,} rows)."
+            _BANNER_STYLE = "background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a"
+    elif has_valid_target:
+        print(f"Labeled target detected in '{ACTIVE_DATASET_NAME}' — retraining all 13 models & recomputing EDA...")
+        bundle = train_and_evaluate_dataset(df_loaded, fallback_defaults=_base_bench["defaults"])
+        ACTIVE_DF = bundle["cleaned_df"]
+        ACTIVE_RETRAINED = True
+        ACTIVE_MODEL_NAME = bundle["best_model_name"]
+        ACTIVE_BEST_PIPE = bundle["best_pipeline"]
+        ACTIVE_LR_PIPE = bundle["lr_pipeline"]
+        ACTIVE_METRICS = bundle["metrics_data"]
+        ACTIVE_BENCHMARKS = bundle["benchmarks"]
+        ACTIVE_INFO = bundle["data_info"]
+        ACTIVE_EDA = bundle["eda"]
+        STATUS_MSG = f"Retrained all 13 models live on '{ACTIVE_DATASET_NAME}'. Winning model: {ACTIVE_MODEL_NAME}."
+        _BANNER_STYLE = "background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46"
+    else:
+        print(f"Unlabeled sheet detected in '{ACTIVE_DATASET_NAME}' — running chunked scoring & predicted EDA...")
+        ACTIVE_DF = df_loaded
+        ACTIVE_RETRAINED = False
+        ACTIVE_MODEL_NAME = _base_best["model_name"]
+        ACTIVE_BEST_PIPE = _base_best["pipeline"]
+        ACTIVE_LR_PIPE = _base_lr
+        ACTIVE_METRICS = _base_metrics
+        preview_probs = score_df_chunked(ACTIVE_DF, _base_bench["defaults"], ACTIVE_BEST_PIPE, ACTIVE_LR_PIPE)
+        pred_vec = (preview_probs >= 0.50).astype(np.uint8)
+        ACTIVE_INFO = compute_data_info(ACTIVE_DF)
+        ACTIVE_EDA = compute_eda_payload(ACTIVE_DF, target_override=pred_vec)
+        sample_slice = ACTIVE_DF if len(ACTIVE_DF) <= 100_000 else ACTIVE_DF.iloc[:: max(1, len(ACTIVE_DF) // 100_000)]
+        ACTIVE_BENCHMARKS = compute_benchmarks_and_defaults(
+            align_model_dataframe(sample_slice, _base_bench["defaults"])[0],
+            _base_bench["defaults"],
+        )
+        STATUS_MSG = f"Scored '{ACTIVE_DATASET_NAME}' without Attrition labels using {ACTIVE_MODEL_NAME}; EDA reflects predicted >=50% risk."
+        _BANNER_STYLE = "background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a"
 
 # Render KPI Banner & 4-Tile Schema Health Scorecard
 total_cells = max(1, ACTIVE_INFO["rows"] * ACTIVE_INFO["columns"])
@@ -231,9 +279,9 @@ display(
     HTML(
         f'''
         <div style="font-family:Inter,Arial,sans-serif;margin:8px 0;color:#0f172a">
-          <div style="background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;padding:12px 16px;border-radius:10px;
+          <div style="{_BANNER_STYLE};padding:12px 16px;border-radius:10px;
                       font-size:14px;font-weight:500;margin-bottom:14px">
-            <strong style="color:#1e3a8a">Active Dataset:</strong> {_html.escape(ACTIVE_DATASET_NAME)} &mdash; {_html.escape(STATUS_MSG)}
+            <strong>Active Dataset:</strong> {_html.escape(ACTIVE_DATASET_NAME)} &mdash; {_html.escape(STATUS_MSG)}
           </div>
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin-bottom:14px">
             <div style="background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;padding:14px 16px">
@@ -726,41 +774,44 @@ import html as _html
 import numpy as np
 from IPython.display import HTML, display
 
-ACTIVE_PROBS = score_df_chunked(ACTIVE_DF, ACTIVE_BENCHMARKS["defaults"], ACTIVE_BEST_PIPE, ACTIVE_LR_PIPE)
-top_indices = np.argsort(-ACTIVE_PROBS)[:100]
+if isinstance(ACTIVE_TOP_100, list) and len(ACTIVE_TOP_100) > 0:
+    print(f"Using scored Top 10 from active dataset '{ACTIVE_DATASET_NAME}' ({len(ACTIVE_DF):,} employees).")
+else:
+    ACTIVE_PROBS = score_df_chunked(ACTIVE_DF, ACTIVE_BENCHMARKS["defaults"], ACTIVE_BEST_PIPE, ACTIVE_LR_PIPE)
+    top_indices = np.argsort(-ACTIVE_PROBS)[:100]
 
-ACTIVE_TOP_100 = []
-defaults = ACTIVE_BENCHMARKS["defaults"]
-for rank_idx, orig_idx in enumerate(top_indices, start=1):
-    rec = ACTIVE_DF.iloc[int(orig_idx)].to_dict()
-    prob_f = float(ACTIVE_PROBS[int(orig_idx)])
-    analysis = analyze_reasons(rec, ACTIVE_BENCHMARKS, prob_f)
-    raw_id = rec.get(ID_COL, int(orig_idx) + 1)
-    try:
-        emp_id = int(float(raw_id))
-    except (TypeError, ValueError):
-        emp_id = str(raw_id)
+    ACTIVE_TOP_100 = []
+    defaults = ACTIVE_BENCHMARKS["defaults"]
+    for rank_idx, orig_idx in enumerate(top_indices, start=1):
+        rec = ACTIVE_DF.iloc[int(orig_idx)].to_dict()
+        prob_f = float(ACTIVE_PROBS[int(orig_idx)])
+        analysis = analyze_reasons(rec, ACTIVE_BENCHMARKS, prob_f)
+        raw_id = rec.get(ID_COL, int(orig_idx) + 1)
+        try:
+            emp_id = int(float(raw_id))
+        except (TypeError, ValueError):
+            emp_id = str(raw_id)
 
-    attrs = {
-        feat: (defaults[feat] if (rec.get(feat) is None or pd.isna(rec.get(feat))) else rec.get(feat))
-        for feat in ALL_MODEL_FEATURES
-    }
-    ACTIVE_TOP_100.append({
-        "rank": rank_idx,
-        "employee_number": emp_id,
-        "department": str(rec.get("Department", defaults["Department"])),
-        "job_role": str(rec.get("JobRole", defaults["JobRole"])),
-        "monthly_income": float(rec.get("MonthlyIncome", defaults["MonthlyIncome"])),
-        "distance_from_home": float(rec.get("DistanceFromHome", defaults["DistanceFromHome"])),
-        "over_time": str(rec.get("OverTime", defaults["OverTime"])),
-        "years_at_company": float(rec.get("YearsAtCompany", defaults["YearsAtCompany"])),
-        "attrition_risk_pct": analysis["attrition_risk_pct"],
-        "retention_pct": analysis["retention_pct"],
-        "risk_tier": analysis["risk_tier"],
-        "top_reasons": [r["title"] for r in analysis["risk_reasons"][:3]],
-        "attributes": attrs,
-        "analysis": analysis,
-    })
+        attrs = {
+            feat: (defaults[feat] if (rec.get(feat) is None or pd.isna(rec.get(feat))) else rec.get(feat))
+            for feat in ALL_MODEL_FEATURES
+        }
+        ACTIVE_TOP_100.append({
+            "rank": rank_idx,
+            "employee_number": emp_id,
+            "department": str(rec.get("Department", defaults["Department"])),
+            "job_role": str(rec.get("JobRole", defaults["JobRole"])),
+            "monthly_income": float(rec.get("MonthlyIncome", defaults["MonthlyIncome"])),
+            "distance_from_home": float(rec.get("DistanceFromHome", defaults["DistanceFromHome"])),
+            "over_time": str(rec.get("OverTime", defaults["OverTime"])),
+            "years_at_company": float(rec.get("YearsAtCompany", defaults["YearsAtCompany"])),
+            "attrition_risk_pct": analysis["attrition_risk_pct"],
+            "retention_pct": analysis["retention_pct"],
+            "risk_tier": analysis["risk_tier"],
+            "top_reasons": [r["title"] for r in analysis["risk_reasons"][:3]],
+            "attributes": attrs,
+            "analysis": analysis,
+        })
 
 top_10 = ACTIVE_TOP_100[:10]
 podium_cards = []
@@ -876,13 +927,14 @@ Load any **Top 10** employee or choose a quick preset archetype, then move slide
 
     cells.append(
         nbf.v4.new_code_cell(
-            """# Live Tab 2 Interactive Employee Profile Simulator inside Google Colab
+            """# Live Tab 2 Interactive Employee Profile Simulator inside Google Colab (Instant SVG Gauge — Zero Lag!)
 import html as _html
+import math as _math
 import ipywidgets as widgets
-import plotly.graph_objects as go
-from IPython.display import HTML, clear_output, display
+from IPython.display import display
 
 cat_opts = ACTIVE_BENCHMARKS["categorical_options"]
+num_ranges = ACTIVE_BENCHMARKS.get("numeric_ranges", {})
 defaults = dict(ACTIVE_BENCHMARKS["defaults"])
 
 def _choices(col: str, fallback: list[str]) -> list[str]:
@@ -897,21 +949,25 @@ emp_options = [("— Custom / Reset Medians —", -1)] + [
     for idx, e in enumerate(ACTIVE_TOP_100[:15])
 ]
 
+_lbl_style = {"description_width": "140px"}
+_ctl_layout = widgets.Layout(width="450px")
+
 w_emp_pick = widgets.Dropdown(
     options=emp_options,
     value=0 if ACTIVE_TOP_100 else -1,
-    description="Quick-Load:",
-    layout=widgets.Layout(width="460px"),
+    description="Quick-Load Row:",
+    style=_lbl_style,
+    layout=widgets.Layout(width="470px"),
 )
-btn_risk = widgets.Button(description="High-Risk Prototype", button_style="danger")
-btn_senior = widgets.Button(description="Stable Senior Lead", button_style="success")
-btn_underpaid = widgets.Button(description="Underpaid + OT", button_style="warning")
-btn_reset = widgets.Button(description="Reset Defaults")
+btn_risk = widgets.Button(description="High-Risk", button_style="danger", layout=widgets.Layout(width="108px"))
+btn_senior = widgets.Button(description="Stable Senior", button_style="success", layout=widgets.Layout(width="118px"))
+btn_underpaid = widgets.Button(description="Underpaid+OT", button_style="warning", layout=widgets.Layout(width="118px"))
+btn_reset = widgets.Button(description="Reset", layout=widgets.Layout(width="85px"))
 
-w_dept = widgets.Dropdown(options=_choices("Department", ["Research & Development", "Sales", "Human Resources"]), value=str(defaults.get("Department", "Research & Development")), description="Department:")
-w_role = widgets.Dropdown(options=_choices("JobRole", ["Sales Executive", "Research Scientist", "Laboratory Technician"]), value=str(defaults.get("JobRole", "Sales Executive")), description="Job Role:")
-w_ot = widgets.ToggleButtons(options=_choices("OverTime", ["No", "Yes"]), value=str(defaults.get("OverTime", "No")), description="OverTime:")
-w_travel = widgets.Dropdown(options=_choices("BusinessTravel", ["Non-Travel", "Travel_Rarely", "Travel_Frequently"]), value=str(defaults.get("BusinessTravel", "Travel_Rarely")), description="Travel:")
+w_dept = widgets.Dropdown(options=_choices("Department", ["Research & Development", "Sales", "Human Resources"]), value=str(defaults.get("Department", "Research & Development")), description="Department:", style=_lbl_style, layout=_ctl_layout)
+w_role = widgets.Dropdown(options=_choices("JobRole", ["Sales Executive", "Research Scientist", "Laboratory Technician"]), value=str(defaults.get("JobRole", "Sales Executive")), description="Job Role:", style=_lbl_style, layout=_ctl_layout)
+w_ot = widgets.ToggleButtons(options=_choices("OverTime", ["No", "Yes"]), value=str(defaults.get("OverTime", "No")), description="OverTime:", style=_lbl_style)
+w_travel = widgets.Dropdown(options=_choices("BusinessTravel", ["Non-Travel", "Travel_Rarely", "Travel_Frequently"]), value=str(defaults.get("BusinessTravel", "Travel_Rarely")), description="Business Travel:", style=_lbl_style, layout=_ctl_layout)
 
 def _clamp_int(val, lo: int, hi: int, fallback: int) -> int:
     try:
@@ -919,23 +975,26 @@ def _clamp_int(val, lo: int, hi: int, fallback: int) -> int:
     except (TypeError, ValueError):
         return fallback
 
-w_income = widgets.IntSlider(value=_clamp_int(defaults.get("MonthlyIncome"), 1000, 20000, 5000), min=1000, max=20000, step=100, description="Monthly Pay $:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_dist = widgets.IntSlider(value=_clamp_int(defaults.get("DistanceFromHome"), 1, 35, 7), min=1, max=35, step=1, description="Commute km:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_level = widgets.IntSlider(value=_clamp_int(defaults.get("JobLevel"), 1, 5, 2), min=1, max=5, step=1, description="Job Level:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_edu = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["Education"].items()], value=_clamp_int(defaults.get("Education"), 1, 5, 3), description="Education:")
-w_hike = widgets.IntSlider(value=_clamp_int(defaults.get("PercentSalaryHike"), 11, 25, 14), min=11, max=25, step=1, description="Salary Hike %:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_stock = widgets.IntSlider(value=_clamp_int(defaults.get("StockOptionLevel"), 0, 3, 1), min=0, max=3, step=1, description="Stock Level:", continuous_update=False, layout=widgets.Layout(width="420px"))
+_inc_max = max(20000, int(num_ranges.get("MonthlyIncome", {}).get("max", 20000)))
+_dist_max = max(35, int(num_ranges.get("DistanceFromHome", {}).get("max", 35)))
 
-w_jobsat = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["JobSatisfaction"].items()], value=_clamp_int(defaults.get("JobSatisfaction"), 1, 4, 3), description="Job Sat:")
-w_envsat = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["EnvironmentSatisfaction"].items()], value=_clamp_int(defaults.get("EnvironmentSatisfaction"), 1, 4, 3), description="Env Sat:")
-w_wlb = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["WorkLifeBalance"].items()], value=_clamp_int(defaults.get("WorkLifeBalance"), 1, 4, 3), description="Work-Life:")
-w_jobinv = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["JobInvolvement"].items()], value=_clamp_int(defaults.get("JobInvolvement"), 1, 4, 3), description="Involvement:")
+w_income = widgets.IntSlider(value=_clamp_int(defaults.get("MonthlyIncome"), 500, _inc_max, 5000), min=500, max=_inc_max, step=100, description="Monthly Pay $:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_dist = widgets.IntSlider(value=_clamp_int(defaults.get("DistanceFromHome"), 1, _dist_max, 7), min=1, max=_dist_max, step=1, description="Commute (km):", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_level = widgets.IntSlider(value=_clamp_int(defaults.get("JobLevel"), 1, 5, 2), min=1, max=5, step=1, description="Job Level:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_edu = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["Education"].items()], value=_clamp_int(defaults.get("Education"), 1, 5, 3), description="Education:", style=_lbl_style, layout=_ctl_layout)
+w_hike = widgets.IntSlider(value=_clamp_int(defaults.get("PercentSalaryHike"), 10, 30, 14), min=10, max=30, step=1, description="Salary Hike %:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_stock = widgets.IntSlider(value=_clamp_int(defaults.get("StockOptionLevel"), 0, 3, 1), min=0, max=3, step=1, description="Stock Options:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
 
-w_tenure = widgets.IntSlider(value=_clamp_int(defaults.get("YearsAtCompany"), 0, 35, 5), min=0, max=35, step=1, description="Yrs Company:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_promo = widgets.IntSlider(value=_clamp_int(defaults.get("YearsSinceLastPromotion"), 0, 15, 1), min=0, max=15, step=1, description="Yrs Last Promo:", continuous_update=False, layout=widgets.Layout(width="420px"))
-w_age = widgets.IntSlider(value=_clamp_int(defaults.get("Age"), 18, 60, 34), min=18, max=60, step=1, description="Age:", continuous_update=False, layout=widgets.Layout(width="420px"))
+w_jobsat = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["JobSatisfaction"].items()], value=_clamp_int(defaults.get("JobSatisfaction"), 1, 4, 3), description="Job Satisfaction:", style=_lbl_style, layout=_ctl_layout)
+w_envsat = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["EnvironmentSatisfaction"].items()], value=_clamp_int(defaults.get("EnvironmentSatisfaction"), 1, 4, 3), description="Env Satisfaction:", style=_lbl_style, layout=_ctl_layout)
+w_wlb = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["WorkLifeBalance"].items()], value=_clamp_int(defaults.get("WorkLifeBalance"), 1, 4, 3), description="Work-Life Balance:", style=_lbl_style, layout=_ctl_layout)
+w_jobinv = widgets.Dropdown(options=[(f"{k} - {v}", k) for k, v in ORDINAL_LABELS["JobInvolvement"].items()], value=_clamp_int(defaults.get("JobInvolvement"), 1, 4, 3), description="Job Involvement:", style=_lbl_style, layout=_ctl_layout)
 
-out_forecast = widgets.Output()
+w_tenure = widgets.IntSlider(value=_clamp_int(defaults.get("YearsAtCompany"), 0, 40, 5), min=0, max=40, step=1, description="Yrs At Company:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_promo = widgets.IntSlider(value=_clamp_int(defaults.get("YearsSinceLastPromotion"), 0, 20, 1), min=0, max=20, step=1, description="Yrs Last Promo:", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+w_age = widgets.IntSlider(value=_clamp_int(defaults.get("Age"), 18, 65, 34), min=18, max=65, step=1, description="Age (Years):", continuous_update=False, style=_lbl_style, layout=_ctl_layout)
+
+out_forecast = widgets.HTML(value="<div>Loading live forecast...</div>", layout=widgets.Layout(width="540px"))
 _SILENT = [False]
 
 def _collect_profile() -> dict:
@@ -969,19 +1028,19 @@ def _apply_profile(src: dict) -> None:
             if val not in dd.options:
                 dd.options = tuple(list(dd.options) + [val])
             dd.value = val
-        w_income.value = int(max(1000, min(20000, float(src.get("MonthlyIncome", defaults["MonthlyIncome"])))))
-        w_dist.value = int(max(1, min(35, float(src.get("DistanceFromHome", defaults["DistanceFromHome"])))))
-        w_level.value = int(max(1, min(5, float(src.get("JobLevel", defaults["JobLevel"])))))
-        w_edu.value = int(max(1, min(5, float(src.get("Education", defaults["Education"])))))
-        w_hike.value = int(max(11, min(25, float(src.get("PercentSalaryHike", defaults["PercentSalaryHike"])))))
-        w_stock.value = int(max(0, min(3, float(src.get("StockOptionLevel", defaults["StockOptionLevel"])))))
-        w_jobsat.value = int(max(1, min(4, float(src.get("JobSatisfaction", defaults["JobSatisfaction"])))))
-        w_envsat.value = int(max(1, min(4, float(src.get("EnvironmentSatisfaction", defaults["EnvironmentSatisfaction"])))))
-        w_wlb.value = int(max(1, min(4, float(src.get("WorkLifeBalance", defaults["WorkLifeBalance"])))))
-        w_jobinv.value = int(max(1, min(4, float(src.get("JobInvolvement", defaults["JobInvolvement"])))))
-        w_tenure.value = int(max(0, min(35, float(src.get("YearsAtCompany", defaults["YearsAtCompany"])))))
-        w_promo.value = int(max(0, min(15, float(src.get("YearsSinceLastPromotion", defaults["YearsSinceLastPromotion"])))))
-        w_age.value = int(max(18, min(60, float(src.get("Age", defaults["Age"])))))
+        w_income.value = _clamp_int(src.get("MonthlyIncome"), 500, _inc_max, int(defaults.get("MonthlyIncome", 5000)))
+        w_dist.value = _clamp_int(src.get("DistanceFromHome"), 1, _dist_max, int(defaults.get("DistanceFromHome", 7)))
+        w_level.value = _clamp_int(src.get("JobLevel"), 1, 5, int(defaults.get("JobLevel", 2)))
+        w_edu.value = _clamp_int(src.get("Education"), 1, 5, int(defaults.get("Education", 3)))
+        w_hike.value = _clamp_int(src.get("PercentSalaryHike"), 10, 30, int(defaults.get("PercentSalaryHike", 14)))
+        w_stock.value = _clamp_int(src.get("StockOptionLevel"), 0, 3, int(defaults.get("StockOptionLevel", 1)))
+        w_jobsat.value = _clamp_int(src.get("JobSatisfaction"), 1, 4, int(defaults.get("JobSatisfaction", 3)))
+        w_envsat.value = _clamp_int(src.get("EnvironmentSatisfaction"), 1, 4, int(defaults.get("EnvironmentSatisfaction", 3)))
+        w_wlb.value = _clamp_int(src.get("WorkLifeBalance"), 1, 4, int(defaults.get("WorkLifeBalance", 3)))
+        w_jobinv.value = _clamp_int(src.get("JobInvolvement"), 1, 4, int(defaults.get("JobInvolvement", 3)))
+        w_tenure.value = _clamp_int(src.get("YearsAtCompany"), 0, 40, int(defaults.get("YearsAtCompany", 5)))
+        w_promo.value = _clamp_int(src.get("YearsSinceLastPromotion"), 0, 20, int(defaults.get("YearsSinceLastPromotion", 1)))
+        w_age.value = _clamp_int(src.get("Age"), 18, 65, int(defaults.get("Age", 34)))
     finally:
         _SILENT[0] = False
     _refresh_simulator()
@@ -994,6 +1053,32 @@ def predict_employee(profile_dict: dict) -> dict:
     res["model_used"] = ACTIVE_MODEL_NAME
     return res
 
+def _svg_gauge(ret_pct: float, risk_pct: float, model_name: str, ds_name: str) -> str:
+    clamped = max(0.0, min(100.0, float(ret_pct)))
+    theta = _math.pi * (1.0 - clamped / 100.0)
+    cx, cy, r = 140.0, 134.0, 98.0
+    ex, ey = cx + r * _math.cos(theta), cy - r * _math.sin(theta)
+    nx, ny = cx + 74.0 * _math.cos(theta), cy - 74.0 * _math.sin(theta)
+    bar_color = "#dc2626" if risk_pct >= 55 else "#f59e0b" if risk_pct >= 30 else "#059669"
+    p45_x, p45_y = cx + r * _math.cos(_math.pi * 0.55), cy - r * _math.sin(_math.pi * 0.55)
+    p70_x, p70_y = cx + r * _math.cos(_math.pi * 0.30), cy - r * _math.sin(_math.pi * 0.30)
+    return (
+        f"<div style='text-align:center;margin-bottom:10px'>"
+        f"<div style='font-size:13px;font-weight:700;color:#334155'>Trained on: <span style='color:#0f172a'>{_html.escape(ds_name)}</span></div>"
+        f"<div style='font-size:13px;font-weight:700;color:#1d4ed8;margin-bottom:4px'>Active Model: {_html.escape(model_name)}</div>"
+        f"<svg viewBox='0 0 280 156' style='width:100%;max-width:270px;height:auto;display:block;margin:0 auto'>"
+        f"<path d='M 42 134 A 98 98 0 0 1 {p45_x:.1f} {p45_y:.1f}' fill='none' stroke='#fecaca' stroke-width='18'/>"
+        f"<path d='M {p45_x:.1f} {p45_y:.1f} A 98 98 0 0 1 {p70_x:.1f} {p70_y:.1f}' fill='none' stroke='#fde68a' stroke-width='18'/>"
+        f"<path d='M {p70_x:.1f} {p70_y:.1f} A 98 98 0 0 1 238 134' fill='none' stroke='#bbf7d0' stroke-width='18'/>"
+        f"<path d='M 42 134 A 98 98 0 0 1 {ex:.1f} {ey:.1f}' fill='none' stroke='{bar_color}' stroke-width='10' stroke-linecap='round'/>"
+        f"<line x1='140' y1='134' x2='{nx:.1f}' y2='{ny:.1f}' stroke='#0f172a' stroke-width='3.5' stroke-linecap='round'/>"
+        f"<circle cx='140' cy='134' r='6' fill='#0f172a'/>"
+        f"<text x='20' y='139' font-size='11.5' font-weight='700' fill='#334155'>0%</text>"
+        f"<text x='131' y='20' font-size='11.5' font-weight='700' fill='#334155'>50%</text>"
+        f"<text x='244' y='139' font-size='11.5' font-weight='700' fill='#334155'>100%</text>"
+        f"</svg></div>"
+    )
+
 def _refresh_simulator(_change=None) -> None:
     if _SILENT[0]:
         return
@@ -1002,26 +1087,7 @@ def _refresh_simulator(_change=None) -> None:
     ret_pct = res["retention_pct"]
     risk_pct = res["attrition_risk_pct"]
     tier = res["risk_tier"]
-    bar_color = "#dc2626" if risk_pct >= 55 else "#f59e0b" if risk_pct >= 30 else "#059669"
-
-    # Clean gauge-only dial matching the redesigned Tab 2 website (no overlaid SVG number!)
-    gauge_fig = go.Figure(
-        go.Indicator(
-            mode="gauge",
-            value=ret_pct,
-            title=dict(text=f"Retention Forecast ({_html.escape(ACTIVE_MODEL_NAME)})", font=dict(size=15)),
-            gauge=dict(
-                axis=dict(range=[0, 100], tickwidth=1),
-                bar=dict(color=bar_color),
-                steps=[
-                    dict(range=[0, 45], color="#fee2e2"),
-                    dict(range=[45, 70], color="#fef3c7"),
-                    dict(range=[70, 100], color="#d1fae5"),
-                ],
-            ),
-        )
-    )
-    gauge_fig.update_layout(height=225, margin=dict(t=45, b=10, l=25, r=25), font=dict(family="Inter, Arial, sans-serif", size=12.5))
+    gauge_svg = _svg_gauge(ret_pct, risk_pct, ACTIVE_MODEL_NAME, ACTIVE_DATASET_NAME)
 
     input_income = float(prof.get("MonthlyIncome", defaults.get("MonthlyIncome", 0)))
     peer_med = float(res.get("peer_median_income", 0))
@@ -1040,37 +1106,31 @@ def _refresh_simulator(_change=None) -> None:
     )
     actions_html = "".join(f"<li style='color:#1e293b;margin-bottom:4px'>{_html.escape(a)}</li>" for a in res["recommended_actions"])
 
-    with out_forecast:
-        clear_output(wait=True)
-        gauge_fig.show()
-        display(
-            HTML(
-                f'''
-                <div style="font-family:Inter,Arial,sans-serif;background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;padding:16px">
-                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px">
-                    <div style="background:#ecfdf5;color:#065f46;border-radius:10px;padding:12px;text-align:center">
-                      <div style="font-size:12.5px;color:#047857;font-weight:700">Retention Likelihood</div>
-                      <div style="font-size:26px;font-weight:800;color:#059669">{ret_pct}%</div>
-                    </div>
-                    <div style="background:#fef2f2;color:#991b1b;border-radius:10px;padding:12px;text-align:center">
-                      <div style="font-size:12.5px;color:#b91c1c;font-weight:700">Attrition Risk ({tier})</div>
-                      <div style="font-size:26px;font-weight:800;color:#dc2626">{risk_pct}%</div>
-                    </div>
-                  </div>
-                  <div style="background:#f8fafc;color:#1e293b;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:13.5px;margin-bottom:12px">
-                    <b style="color:#0f172a">Salary vs Peer Median:</b> ${input_income:,.0f}/mo vs ${peer_med:,.0f}/mo
-                    (<b style="color:#0f172a">{diff_sign}{peer_gap_pct}%</b> vs same level/role peers)
-                  </div>
-                  <div style="font-weight:800;font-size:14px;color:#0f172a;margin:8px 0 6px">Possible Reasons (Risk Drivers)</div>
-                  {drivers_html}
-                  <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 6px">Protective Factors</div>
-                  {prot_html}
-                  <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 4px">Suggested Next Steps</div>
-                  <ul style="margin:0;padding-left:18px;font-size:13.5px;color:#1e293b">{actions_html}</ul>
-                </div>
-                '''
-            )
-        )
+    out_forecast.value = f'''
+    <div style="font-family:Inter,Arial,sans-serif;background:#ffffff;color:#0f172a;border:1px solid #e2e8f0;border-radius:14px;padding:16px">
+      {gauge_svg}
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 12px">
+        <div style="background:#ecfdf5;color:#065f46;border-radius:10px;padding:12px;text-align:center">
+          <div style="font-size:12.5px;color:#047857;font-weight:700">Retention Likelihood</div>
+          <div style="font-size:26px;font-weight:800;color:#059669">{ret_pct}%</div>
+        </div>
+        <div style="background:#fef2f2;color:#991b1b;border-radius:10px;padding:12px;text-align:center">
+          <div style="font-size:12.5px;color:#b91c1c;font-weight:700">Attrition Risk ({_html.escape(tier)})</div>
+          <div style="font-size:26px;font-weight:800;color:#dc2626">{risk_pct}%</div>
+        </div>
+      </div>
+      <div style="background:#f8fafc;color:#1e293b;border:1px solid #e2e8f0;border-radius:10px;padding:10px 14px;font-size:13.5px;margin-bottom:12px">
+        <b style="color:#0f172a">Salary vs Peer Median:</b> ${input_income:,.0f}/mo vs ${peer_med:,.0f}/mo
+        (<b style="color:#0f172a">{diff_sign}{peer_gap_pct}%</b> vs same level/role peers)
+      </div>
+      <div style="font-weight:800;font-size:14px;color:#0f172a;margin:8px 0 6px">Possible Reasons (Risk Drivers)</div>
+      {drivers_html}
+      <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 6px">Protective Factors</div>
+      {prot_html}
+      <div style="font-weight:800;font-size:14px;color:#0f172a;margin:10px 0 4px">Suggested Next Steps</div>
+      <ul style="margin:0;padding-left:18px;font-size:13.5px;color:#1e293b">{actions_html}</ul>
+    </div>
+    '''
 
 def _on_emp_select(change) -> None:
     idx = change["new"]
@@ -1099,14 +1159,13 @@ for ctl in (w_dept, w_role, w_ot, w_travel, w_income, w_dist, w_level, w_edu, w_
 
 controls_box = widgets.VBox([
     widgets.HBox([w_emp_pick]),
-    widgets.HBox([btn_risk, btn_senior, btn_underpaid, btn_reset]),
-    widgets.HTML("<hr style='margin:8px 0'><b>Role, Commute &amp; Workload</b>"),
+    widgets.HBox([btn_risk, btn_senior, btn_underpaid, btn_reset], layout=widgets.Layout(gap="6px", margin="4px 0 8px")),
+    widgets.HTML("<hr style='margin:6px 0'><b style='font-size:14px'>Role, Commute &amp; Workload</b>"),
     w_dept, w_role, w_ot, w_travel, w_dist, w_tenure, w_promo,
-    widgets.HTML("<hr style='margin:8px 0'><b>Compensation, Education &amp; Ratings</b>"),
+    widgets.HTML("<hr style='margin:8px 0'><b style='font-size:14px'>Compensation, Education &amp; Ratings</b>"),
     w_income, w_level, w_edu, w_hike, w_stock, w_jobsat, w_envsat, w_wlb, w_jobinv, w_age,
-], layout=widgets.Layout(width="520px", padding="10px", border="1px solid #e2e8f0"))
+], layout=widgets.Layout(width="500px", padding="12px", border="1px solid #cbd5e1"))
 
-# Default to highest-risk employee if available
 if ACTIVE_TOP_100:
     _apply_profile(ACTIVE_TOP_100[0]["attributes"])
 else:

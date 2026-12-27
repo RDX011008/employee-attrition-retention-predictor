@@ -5,6 +5,7 @@ from __future__ import annotations
 import html
 import inspect
 import json
+import math
 import uuid
 from typing import Any
 
@@ -213,6 +214,12 @@ def _load_baseline_state() -> dict[str, Any]:
 
 
 _BASELINE_TEMPLATE: dict[str, Any] | None = None
+_LAST_ACTIVE_STATE: dict[str, Any] | None = None
+
+
+def get_latest_active_state() -> dict[str, Any] | None:
+    """Return the most recent dataset/model state uploaded or activated in Gradio."""
+    return _LAST_ACTIVE_STATE
 
 
 def _get_session(session_id: str | None) -> tuple[str, dict[str, Any]]:
@@ -222,8 +229,9 @@ def _get_session(session_id: str | None) -> tuple[str, dict[str, Any]]:
 
     if not session_id or session_id not in _SESSIONS:
         sid = session_id or str(uuid.uuid4())
-        # Shallow copy dict pointing to baseline read-only objects until mutated by upload/reset
-        _SESSIONS[sid] = dict(_BASELINE_TEMPLATE)
+        # Sync new tabs to the active uploaded dataset when one has been loaded in this runtime
+        source = _LAST_ACTIVE_STATE if _LAST_ACTIVE_STATE is not None else _BASELINE_TEMPLATE
+        _SESSIONS[sid] = dict(source)
         return sid, _SESSIONS[sid]
     return session_id, _SESSIONS[session_id]
 
@@ -307,6 +315,18 @@ def _ingest_dataframe(state: dict[str, Any], df_raw: pd.DataFrame, filename: str
     if df_raw.empty:
         raise ValueError("Uploaded file contains 0 rows.")
 
+    df_raw = df_raw.copy()
+    df_raw.columns = [str(c).strip() for c in df_raw.columns]
+    canon_map = {col.lower(): col for col in ALL_MODEL_FEATURES + [TARGET_COL, ID_COL]}
+    renamed = {}
+    existing_lower = {c.lower() for c in df_raw.columns}
+    for col in df_raw.columns:
+        canon = canon_map.get(col.lower())
+        if canon and canon not in df_raw.columns and canon.lower() in existing_lower:
+            renamed[col] = canon
+    if renamed:
+        df_raw = df_raw.rename(columns=renamed)
+
     fallback_defaults = state["baseline_defaults"]
     if progress:
         progress(0.15, desc="Checking Attrition target & column schema...")
@@ -337,7 +357,8 @@ def _ingest_dataframe(state: dict[str, Any], df_raw: pd.DataFrame, filename: str
         extra = f" ({len(bundle['missing_columns_filled'])} missing cols filled)" if bundle["missing_columns_filled"] else ""
         state["retrain_note"] = (
             f"Retrained all 13 models, EDA, and benchmarks live on '{filename}' "
-            f"(Winning Model: {bundle['best_model_name']}){extra}."
+            f"(Winning Model: {bundle['best_model_name']}){extra}. "
+            "Colab Sections 2–6 automatically sync to this uploaded file when re-run."
         )
     else:
         if progress:
@@ -356,7 +377,8 @@ def _ingest_dataframe(state: dict[str, Any], df_raw: pd.DataFrame, filename: str
         state["missing_columns_filled"] = []
         state["retrain_note"] = (
             f"'{filename}' has no 'Attrition' column — updated Data Info, EDA (using predicted >=50% risk), "
-            f"and Top 10 risk scores using {state['best_model_name']}."
+            f"and Top 10 risk scores using {state['best_model_name']}. "
+            "Colab Sections 2–6 automatically sync to this uploaded file when re-run."
         )
 
     if progress:
@@ -860,7 +882,44 @@ def _build_models_df_and_plot(state: dict[str, Any], filter_val: str = "All 13 M
     return table_df, fig
 
 
-def _render_simulator_outputs(state: dict[str, Any], attr_values: list[Any]) -> tuple[go.Figure, str]:
+def _render_svg_gauge(ret_pct: float, risk_pct: float, active_model: str) -> str:
+    """Instant crisp SVG semicircular gauge (no Plotly re-render lag, zero overlap behind meter)."""
+    clamped = max(0.0, min(100.0, float(ret_pct)))
+    theta = math.pi * (1.0 - clamped / 100.0)
+    cx, cy, r = 140.0, 138.0, 102.0
+    ex = cx + r * math.cos(theta)
+    ey = cy - r * math.sin(theta)
+    nx = cx + 78.0 * math.cos(theta)
+    ny = cy - 78.0 * math.sin(theta)
+    bar_color = "#dc2626" if risk_pct >= 55 else "#f59e0b" if risk_pct >= 30 else "#059669"
+
+    # Precomputed zone breakpoints at 45% and 70% along clockwise top semicircle
+    p45_x = cx + r * math.cos(math.pi * (1.0 - 0.45))
+    p45_y = cy - r * math.sin(math.pi * (1.0 - 0.45))
+    p70_x = cx + r * math.cos(math.pi * (1.0 - 0.70))
+    p70_y = cy - r * math.sin(math.pi * (1.0 - 0.70))
+
+    return f"""
+    <div style="text-align:center;padding:8px 0 4px;background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;margin-bottom:10px">
+      <div style="font-size:13.5px;font-weight:700;color:#334155;margin-bottom:2px">
+        Active Model: <span style="color:#1d4ed8">{html.escape(active_model)}</span>
+      </div>
+      <svg viewBox="0 0 280 160" style="width:100%;max-width:290px;height:auto;display:block;margin:0 auto" role="img" aria-label="Workforce Retention Gauge">
+        <path d="M 38 138 A 102 102 0 0 1 {p45_x:.1f} {p45_y:.1f}" fill="none" stroke="#fecaca" stroke-width="20" stroke-linecap="butt"/>
+        <path d="M {p45_x:.1f} {p45_y:.1f} A 102 102 0 0 1 {p70_x:.1f} {p70_y:.1f}" fill="none" stroke="#fde68a" stroke-width="20" stroke-linecap="butt"/>
+        <path d="M {p70_x:.1f} {p70_y:.1f} A 102 102 0 0 1 242 138" fill="none" stroke="#bbf7d0" stroke-width="20" stroke-linecap="butt"/>
+        <path d="M 38 138 A 102 102 0 0 1 {ex:.1f} {ey:.1f}" fill="none" stroke="{bar_color}" stroke-width="11" stroke-linecap="round"/>
+        <line x1="140" y1="138" x2="{nx:.1f}" y2="{ny:.1f}" stroke="#0f172a" stroke-width="3.5" stroke-linecap="round"/>
+        <circle cx="140" cy="138" r="6.5" fill="#0f172a"/>
+        <text x="20" y="143" font-size="11.5" font-weight="700" fill="#475569">0%</text>
+        <text x="131" y="20" font-size="11.5" font-weight="700" fill="#475569">50%</text>
+        <text x="247" y="143" font-size="11.5" font-weight="700" fill="#475569">100%</text>
+      </svg>
+    </div>
+    """
+
+
+def _render_simulator_outputs(state: dict[str, Any], attr_values: list[Any]) -> str:
     defaults = state["benchmarks"]["defaults"]
     attrs = {feat: val for feat, val in zip(ALL_MODEL_FEATURES, attr_values)}
     frame = prepare_feature_frame([attrs], defaults)
@@ -870,26 +929,7 @@ def _render_simulator_outputs(state: dict[str, Any], attr_values: list[Any]) -> 
     ret_pct = res["retention_pct"]
     risk_pct = res["attrition_risk_pct"]
     tier = res["risk_tier"]
-    bar_color = "#dc2626" if risk_pct >= 55 else "#f59e0b" if risk_pct >= 30 else "#059669"
-
-    # Clean gauge-only dial with no number overlapped behind the arc
-    gauge = go.Figure(
-        go.Indicator(
-            mode="gauge",
-            value=ret_pct,
-            title=dict(text=f"Active Model: {state['best_model_name']}", font=dict(size=14)),
-            gauge=dict(
-                axis=dict(range=[0, 100], tickwidth=1),
-                bar=dict(color=bar_color),
-                steps=[
-                    dict(range=[0, 45], color="#fee2e2"),
-                    dict(range=[45, 70], color="#fef3c7"),
-                    dict(range=[70, 100], color="#d1fae5"),
-                ],
-            ),
-        )
-    )
-    gauge.update_layout(height=255, margin=dict(t=62, b=12, l=28, r=28), font=dict(family="Inter, Arial, sans-serif", size=12.5))
+    gauge_svg = _render_svg_gauge(ret_pct, risk_pct, state["best_model_name"])
 
     input_inc = float(attrs.get("MonthlyIncome", defaults["MonthlyIncome"]))
     peer_med = float(res["peer_median_income"])
@@ -906,10 +946,11 @@ def _render_simulator_outputs(state: dict[str, Any], attr_values: list[Any]) -> 
         f"<b style='color:#065f46'>{html.escape(r['title'])}</b>: {html.escape(r['detail'])}</div>"
         for r in res["protective_factors"]
     )
-    actions = "".join(f"<li style='margin-bottom:4px'>{html.escape(a)}</li>" for a in res["recommended_actions"])
+    actions = "".join(f"<li style='margin-bottom:4px;color:#1e293b'>{html.escape(a)}</li>" for a in res["recommended_actions"])
 
-    forecast_html = f"""
+    return f"""
     <div>
+      {gauge_svg}
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:4px 0 12px">
         <div style="background:#ecfdf5;color:#065f46;border-radius:12px;padding:12px;text-align:center">
           <div style="font-size:13px;color:#047857;font-weight:700">Retention Likelihood</div>
@@ -924,15 +965,14 @@ def _render_simulator_outputs(state: dict[str, Any], attr_values: list[Any]) -> 
         <b>Salary vs Company Peer Median:</b> ${input_inc:,.0f}/mo vs ${peer_med:,.0f}/mo
         (<b>{gap_sign}{gap}%</b> vs same JobLevel &amp; JobRole peers)
       </div>
-      <div style="font-size:15px;font-weight:800;color:var(--body-text-color, #0f172a);margin:10px 0 6px">Possible Reasons (Risk Drivers)</div>
+      <div style="font-size:15px;font-weight:800;color:#0f172a;margin:10px 0 6px">Possible Reasons (Risk Drivers)</div>
       {drivers}
-      <div style="font-size:15px;font-weight:800;color:var(--body-text-color, #0f172a);margin:12px 0 6px">Protective Factors</div>
-      {prot or "<div style='font-size:14px;color:var(--body-text-color-subdued, #64748b)'>None active at current settings.</div>"}
-      <div style="font-size:15px;font-weight:800;color:var(--body-text-color, #0f172a);margin:12px 0 6px">Recommended HR Actions</div>
-      <ul style="margin:0;padding-left:18px;font-size:14px;color:var(--body-text-color-subdued, #334155)">{actions}</ul>
+      <div style="font-size:15px;font-weight:800;color:#0f172a;margin:12px 0 6px">Protective Factors</div>
+      {prot or "<div style='font-size:14px;color:#334155'>None active at current settings.</div>"}
+      <div style="font-size:15px;font-weight:800;color:#0f172a;margin:12px 0 6px">Recommended HR Actions</div>
+      <ul style="margin:0;padding-left:18px;font-size:14px;color:#1e293b">{actions}</ul>
     </div>
     """
-    return gauge, forecast_html
 
 
 def _top10_choices(state: dict[str, Any]) -> list[tuple[str, int]]:
@@ -1119,8 +1159,7 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
 
                     with gr.Column(scale=5):
                         gr.HTML("<div class='tg-section-title' style='margin-top:0'>Workforce Retention Forecast</div>")
-                        init_gauge, init_forecast = _render_simulator_outputs(init_state, init_vals)
-                        sim_gauge_plot = gr.Plot(value=init_gauge)
+                        init_forecast = _render_simulator_outputs(init_state, init_vals)
                         sim_forecast_html = gr.HTML(value=init_forecast)
 
         sim_component_map = {
@@ -1145,8 +1184,23 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
             schema_health_html, schema_table, df_table, df_page_info, df_page_state, df_attr_filter,
             eda_db_plot, eda_db_story, eda_e1_plot, eda_e1_story, eda_e2_plot, eda_e2_story,
             models_arena_html, models_table, models_plot,
-            *sim_inputs, sim_gauge_plot, sim_forecast_html,
+            *sim_inputs, sim_forecast_html,
         ]
+
+        def _extract_attr_updates(state: dict[str, Any], override: dict[str, Any] | None = None) -> list[Any]:
+            raw_vals = _extract_attr_values(state, override)
+            cat_options = state["benchmarks"].get("categorical_options", {})
+            cat_set = {"BusinessTravel", "Department", "EducationField", "Gender", "JobRole", "MaritalStatus", "OverTime"}
+            out_updates = []
+            for feat, val in zip(ALL_MODEL_FEATURES, raw_vals):
+                if feat in cat_set:
+                    opts = list(cat_options.get(feat, []))
+                    if str(val) not in opts:
+                        opts.append(str(val))
+                    out_updates.append(gr.update(choices=opts, value=str(val)))
+                else:
+                    out_updates.append(val)
+            return out_updates
 
         def _full_refresh_tuple(sid: str, state: dict[str, Any], attr_filter: str = "All"):
             fig_db, st_db, fig_e1, st_e1, fig_e2, st_e2 = _build_eda_figures_and_stories(state)
@@ -1155,8 +1209,9 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
             choices = _top10_choices(state)
             dd_update = gr.update(choices=choices, value=0 if choices else None)
             first_emp = state["top_100"][0]["attributes"] if state["top_100"] else None
-            new_vals = _extract_attr_values(state, first_emp)
-            g_fig, f_html = _render_simulator_outputs(state, new_vals)
+            attr_updates = _extract_attr_updates(state, first_emp)
+            raw_vals = _extract_attr_values(state, first_emp)
+            f_html = _render_simulator_outputs(state, raw_vals)
             has_attr = state["data_info"]["has_attrition_col"]
             attr_dd = gr.update(interactive=has_attr, value="All")
             return (
@@ -1175,46 +1230,54 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
                 _render_champion_arena_html(state),
                 m_df,
                 m_fig,
-                *new_vals,
-                g_fig,
+                *attr_updates,
                 f_html,
             )
 
         def on_app_load(sid: str):
-            sid, _ = _get_session(sid or None)
-            return sid
+            sid, state = _get_session(sid or None)
+            if _LAST_ACTIVE_STATE is not None:
+                return _full_refresh_tuple(sid, state)
+            return (sid, *[gr.skip() for _ in range(len(dashboard_outputs) - 1)])
 
         def on_upload_file(file_obj, sid: str, progress=gr.Progress(track_tqdm=False)):
+            global _LAST_ACTIVE_STATE
             sid, state = _get_session(sid or None)
             if file_obj is None:
                 return _full_refresh_tuple(sid, state)
-            # Copy session dict cleanly so mutating doesn't alter baseline template
             state = dict(state)
             _SESSIONS[sid] = state
             fpath = getattr(file_obj, "name", str(file_obj))
             fname = fpath.replace("\\", "/").split("/")[-1]
             df_in = pd.read_excel(fpath) if fname.lower().endswith((".xlsx", ".xls")) else pd.read_csv(fpath, low_memory=False)
             _ingest_dataframe(state, df_in, fname, progress=progress)
+            _LAST_ACTIVE_STATE = state
             return _full_refresh_tuple(sid, state)
 
         def on_load_sample(sid: str, progress=gr.Progress(track_tqdm=False)):
+            global _LAST_ACTIVE_STATE
             sid, state = _get_session(sid or None)
             state = dict(state)
             _SESSIONS[sid] = state
             df_in = pd.read_excel(SAMPLE_EXCEL_PATH)
             _ingest_dataframe(state, df_in, "sample_employees.xlsx", progress=progress)
+            _LAST_ACTIVE_STATE = state
             return _full_refresh_tuple(sid, state)
 
         def on_load_extended(sid: str, progress=gr.Progress(track_tqdm=False)):
+            global _LAST_ACTIVE_STATE
             sid, state = _get_session(sid or None)
             state = dict(state)
             _SESSIONS[sid] = state
             ext_path = DATA_PATH.parent / "extended_employees_5000.xlsx"
             df_in = pd.read_excel(ext_path if ext_path.exists() else SAMPLE_EXCEL_PATH)
             _ingest_dataframe(state, df_in, ext_path.name if ext_path.exists() else "sample_employees.xlsx", progress=progress)
+            _LAST_ACTIVE_STATE = state
             return _full_refresh_tuple(sid, state)
 
         def on_reset_baseline(sid: str):
+            global _LAST_ACTIVE_STATE
+            _LAST_ACTIVE_STATE = None
             sid = sid or str(uuid.uuid4())
             _SESSIONS[sid] = dict(_BASELINE_TEMPLATE or _load_baseline_state())
             return _full_refresh_tuple(sid, _SESSIONS[sid])
@@ -1234,10 +1297,10 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
             if emp_idx is not None and 0 <= int(emp_idx) < len(state["top_100"]):
                 override = state["top_100"][int(emp_idx)]["attributes"]
             vals = _extract_attr_values(state, override)
-            g_fig, f_html = _render_simulator_outputs(state, vals)
+            f_html = _render_simulator_outputs(state, vals)
             if switch_to_tab2:
-                return (*vals, g_fig, f_html, emp_idx, gr.update(selected="tab2"))
-            return (*vals, g_fig, f_html)
+                return (*vals, f_html, emp_idx, gr.update(selected="tab2"))
+            return (*vals, f_html)
 
         def on_preset(preset_name: str, sid: str):
             _, state = _get_session(sid or None)
@@ -1249,14 +1312,14 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
                 "reset": None,
             }
             vals = _extract_attr_values(state, presets.get(preset_name))
-            g_fig, f_html = _render_simulator_outputs(state, vals)
-            return (*vals, g_fig, f_html)
+            f_html = _render_simulator_outputs(state, vals)
+            return (*vals, f_html)
 
         def on_simulator_input(sid: str, *attr_values):
             _, state = _get_session(sid or None)
             return _render_simulator_outputs(state, list(attr_values))
 
-        demo.load(on_app_load, inputs=[session_id_state], outputs=[session_id_state])
+        demo.load(on_app_load, inputs=[session_id_state], outputs=dashboard_outputs)
         upload_file.change(on_upload_file, inputs=[upload_file, session_id_state], outputs=dashboard_outputs)
         btn_sample.click(on_load_sample, inputs=[session_id_state], outputs=dashboard_outputs)
         btn_ext5000.click(on_load_extended, inputs=[session_id_state], outputs=dashboard_outputs)
@@ -1272,25 +1335,25 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
         btn_analyze_top.click(
             lambda s, idx: on_load_emp(s, idx, switch_to_tab2=True),
             inputs=[session_id_state, top10_inspect_dd],
-            outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html, sim_quick_dd, main_tabs],
+            outputs=[*sim_inputs, sim_forecast_html, sim_quick_dd, main_tabs],
         )
         sim_quick_dd.input(
             lambda s, idx: on_load_emp(s, idx, switch_to_tab2=False),
             inputs=[session_id_state, sim_quick_dd],
-            outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html],
+            outputs=[*sim_inputs, sim_forecast_html],
         )
 
-        btn_preset_star.click(lambda s: on_preset("star", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html])
-        btn_preset_ot.click(lambda s: on_preset("commuter", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html])
-        btn_preset_underpaid.click(lambda s: on_preset("underpaid", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html])
-        btn_preset_stalled.click(lambda s: on_preset("stalled", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html])
-        btn_preset_reset.click(lambda s: on_preset("reset", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_gauge_plot, sim_forecast_html])
+        btn_preset_star.click(lambda s: on_preset("star", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_forecast_html])
+        btn_preset_ot.click(lambda s: on_preset("commuter", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_forecast_html])
+        btn_preset_underpaid.click(lambda s: on_preset("underpaid", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_forecast_html])
+        btn_preset_stalled.click(lambda s: on_preset("stalled", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_forecast_html])
+        btn_preset_reset.click(lambda s: on_preset("reset", s), inputs=[session_id_state], outputs=[*sim_inputs, sim_forecast_html])
 
         gr.on(
             triggers=[c.input for c in sim_inputs],
             fn=on_simulator_input,
             inputs=[session_id_state, *sim_inputs],
-            outputs=[sim_gauge_plot, sim_forecast_html],
+            outputs=[sim_forecast_html],
             trigger_mode="always_last",
         )
 
