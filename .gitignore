@@ -1,6 +1,16 @@
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 .ipynb_checkpoints/
 .DS_Store
 *.log
+
+# Generated transcripts, test CSVs, and scratch artifacts (must never be committed)
+TalentGuard_Official_Chat_Transcript.pdf
+*.pdf
+transcript.jsonl
+transcript_full.jsonl
+test_1000000.csv
+*_1M*.csv
+Employee_Attrition_1M_Synthetic.csv

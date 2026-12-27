@@ -107,3 +107,29 @@ pytest -v
 uvicorn app:app --reload
 python gradio_app.py
 ```
+
+---
+
+## Limitations, Scale & Ethics
+
+- **Fictional Baseline Dataset:** The bundled baseline dataset ([employee_attrition.csv](data/employee_attrition.csv), `1,470` rows) is IBM data scientists' **fictional synthetic HR dataset**, not real empirical company turnover logs.
+- **Domain Shift Warning:** Models trained on this fictional baseline (or on another organization's spreadsheet) will experience **domain shift** when applied to a company with different salary structures, job titles, remote/commute patterns, or industry turnover baselines. Whenever analyzing a different organization, upload that company's own labeled spreadsheet (`Attrition = Yes/No`) so all classifiers, thresholds, salary regressors, and calibration curves retrain and recalibrate on the target distribution.
+- **Subsampling at 1M-Row Scale:** For interactive speed across large sheets (`100k–1M+` rows), both runtimes benchmark models and fit production ensembles on stratified subsamples rather than training every ensemble across all 1,000,000 rows simultaneously:
+  - **Python backend (`src/train_models.py`):** Compares all 10 classifiers and 3 salary regressors on a stratified `3,500`-row benchmark slice (`MAX_BENCHMARK_ROWS = 3500`), runs full 5-fold out-of-fold calibration when `rows <= 25,000`, and above `25,000` rows (`MAX_OOF_FULL_ROWS`) fits the production calibrated model on an `8,000`-row stratified slice (`MAX_PRODUCTION_TRAIN_ROWS = 8000`) before scoring remaining rows in memory-bounded batches.
+  - **Browser JS worker (`static/ml_worker.js`):** Benchmarks on up to `3,200` stratified rows (`MAX_BENCH_ROWS`) and streams large CSVs (`1M+` rows) in 64K-row TypedArray chunks. *(Note: On very large 1M-row labeled CSVs, Python/JS training & scoring can still take 1–2+ minutes depending on CPU hardware.)*
+- **Ethical & Responsible Use (Retention Support Only):** Predicted attrition risk percentages are intended exclusively for **proactive retention support** — such as identifying underpaid peer anomalies, excessive overtime workload, or dissatisfaction friction — and **must never** be used as an automated basis for hiring exclusion, punitive action, or employee termination/firing decisions.
+
+---
+
+## Contributing (Branching & Pull Request Workflow)
+
+All changes to this repository follow a standard feature-branch and Pull Request workflow enforced by GitHub Actions CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)):
+
+```bash
+git checkout -b feat/your-change
+# Make changes, rebuild docs/ or notebook if applicable, and verify locally:
+pytest -v
+git push -u origin feat/your-change
+# Open a Pull Request targeting `main` and wait for CI checks before merging.
+```
+

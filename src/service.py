@@ -41,7 +41,15 @@ CHUNK_SIZE = 10000
 
 def load_baseline_state() -> dict[str, Any]:
     """Load precomputed calibrated baseline bundle, metrics, benchmarks, and dataset."""
-    best_bundle = joblib.load(BEST_MODEL_PATH)
+    try:
+        best_bundle = joblib.load(BEST_MODEL_PATH)
+    except Exception:
+        # Cross-version sklearn unpickle mismatch or missing artifact: rebuild baseline safely.
+        from src.train_models import main as rebuild_baseline_models
+
+        rebuild_baseline_models()
+        best_bundle = joblib.load(BEST_MODEL_PATH)
+
     with open(METRICS_JSON_PATH, encoding="utf-8") as f:
         models_report = json.load(f)
     with open(BENCHMARKS_PATH, encoding="utf-8") as f:
