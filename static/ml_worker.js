@@ -19,8 +19,13 @@ const NUMERIC_FEATURES = [
   "YearsInCurrentRole", "YearsSinceLastPromotion", "YearsWithCurrManager",
 ];
 const CATEGORICAL_FEATURES = [
-  "BusinessTravel", "Department", "EducationField", "Gender",
-  "JobRole", "MaritalStatus", "OverTime",
+  "BusinessTravel", "Department", "EducationField", "JobRole", "OverTime",
+];
+const INCOME_NUMERIC_FEATURES = NUMERIC_FEATURES.filter((c) => c !== "MonthlyIncome");
+const REQUIRED_CORE_COLUMNS = [
+  "Age", "Department", "DistanceFromHome", "Education", "EnvironmentSatisfaction",
+  "JobLevel", "JobRole", "JobSatisfaction", "MonthlyIncome", "OverTime",
+  "TotalWorkingYears", "WorkLifeBalance", "YearsAtCompany",
 ];
 const KNOWN_NUMERIC_SET = new Set([...NUMERIC_FEATURES, "EmployeeCount", "EmployeeNumber", "StandardHours"]);
 const CONSTANT_COLS = ["EmployeeCount", "Over18", "StandardHours"];
@@ -748,11 +753,11 @@ function computeEdaColumnar(store, targetOverride = null) {
 }
 
 // ==================== ENCODING & ML ALGORITHMS ====================
-function fitEncoder(rows) {
+function fitEncoder(rows, numCols = NUMERIC_FEATURES, catCols = CATEGORICAL_FEATURES) {
   const n = rows.length;
   const numMeans = [];
   const numStds = [];
-  for (const col of NUMERIC_FEATURES) {
+  for (const col of numCols) {
     let sum = 0;
     for (let i = 0; i < n; i++) sum += safeNum(rows[i][col], 0);
     const mean = sum / Math.max(1, n);
@@ -765,12 +770,12 @@ function fitEncoder(rows) {
     numStds.push(Math.sqrt(varSum / Math.max(1, n)) || 1);
   }
   const catVocabs = {};
-  for (const col of CATEGORICAL_FEATURES) {
+  for (const col of catCols) {
     const s = new Set();
     for (let i = 0; i < n; i++) s.add(String(rows[i][col] ?? ""));
     catVocabs[col] = [...s].sort();
   }
-  return { numeric_features: NUMERIC_FEATURES, categorical_features: CATEGORICAL_FEATURES, num_means: numMeans, num_stds: numStds, cat_vocabs: catVocabs };
+  return { numeric_features: [...numCols], categorical_features: [...catCols], num_means: numMeans, num_stds: numStds, cat_vocabs: catVocabs };
 }
 
 function buildEncoderPlan(enc) {
@@ -815,28 +820,98 @@ function evalSerializedTree(tr, row) {
   return tr.v[idx];
 }
 
-function buildBestPredictorFromSerialized(bestModelObj) {
-  if (!bestModelObj) return null;
-  if (bestModelObj.kind === "forest" && Array.isArray(bestModelObj.trees)) {
-    const trees = bestModelObj.trees;
-    return (X) => X.map((row) => {
-      let s = 0;
-      for (let t = 0; t < trees.length; t++) s += evalSerializedTree(trees[t], row);
-      return s / trees.length;
-    });
+function evalEstimatorScore(estObj, X, returnRawDecision = false) {
+  if (!estObj) return new Float64Array(X.length).fill(0.16);
+  if (estObj.kind === "gbdt_raw" && Array.isArray(estObj.trees)) {
+    const base = estObj.baseScore || 0;
+    const lr = estObj.learningRate || 0.06;
+    const trees = estObj.trees;
+    const out = new Float64Array(X.length);
+    for (let i = 0; i < X.length; i++) {
+      let z = base;
+      const r = X[i];
+      for (let t = 0; t < trees.length; t++) z += lr * evalSerializedTree(trees[t], r);
+      out[i] = returnRawDecision ? z : sigmoid(z);
+    }
+    return out;
   }
-  if (bestModelObj.kind === "logistic") return (X) => predictLinear(X, bestModelObj.weights, bestModelObj.intercept, true);
-  if (bestModelObj.kind === "linear") return (X) => predictLinear(X, bestModelObj.weights, bestModelObj.intercept, false);
-  return null;
+  if (estObj.kind === "forest" && Array.isArray(estObj.trees)) {
+    const trees = estObj.trees;
+    const out = new Float64Array(X.length);
+    for (let i = 0; i < X.length; i++) {
+      let s = 0;
+      const r = X[i];
+      for (let t = 0; t < trees.length; t++) s += evalSerializedTree(trees[t], r);
+      out[i] = s / trees.length;
+    }
+    return out;
+  }
+  if (estObj.kind === "logistic_raw" || estObj.kind === "logistic") {
+    const out = new Float64Array(X.length);
+    for (let i = 0; i < X.length; i++) {
+      const r = X[i];
+      let z = estObj.intercept;
+      for (let j = 0; j < estObj.weights.length; j++) z += estObj.weights[j] * r[j];
+      out[i] = returnRawDecision ? z : sigmoid(z);
+    }
+    return out;
+  }
+  if (estObj.kind === "linear") {
+    const out = new Float64Array(X.length);
+    for (let i = 0; i < X.length; i++) {
+      const r = X[i];
+      let z = estObj.intercept;
+      for (let j = 0; j < estObj.weights.length; j++) z += estObj.weights[j] * r[j];
+      out[i] = Math.max(0, z);
+    }
+    return out;
+  }
+  return new Float64Array(X.length).fill(0.16);
 }
 
-function predictLinear(X, weights, intercept, useSigmoid = true) {
+function buildBestPredictorFromSerialized(bestModelObj, baseEncoder = null) {
+  if (!bestModelObj) return null;
+  if (bestModelObj.kind === "calibrated_cv" && Array.isArray(bestModelObj.folds)) {
+    const folds = bestModelObj.folds;
+    const baseMeans = baseEncoder ? baseEncoder.num_means : folds[0].num_means;
+    const baseStds = baseEncoder ? baseEncoder.num_stds : folds[0].num_stds;
+    const nNum = baseMeans.length;
+    return (X) => {
+      const avg = new Float64Array(X.length);
+      const xRe = X.map((row) => new Float32Array(row.length));
+      for (let f = 0; f < folds.length; f++) {
+        const fold = folds[f];
+        const fMeans = fold.num_means;
+        const fStds = fold.num_stds;
+        for (let i = 0; i < X.length; i++) {
+          const src = X[i];
+          const dst = xRe[i];
+          dst.set(src);
+          for (let j = 0; j < nNum; j++) {
+            const rawV = src[j] * baseStds[j] + baseMeans[j];
+            dst[j] = (rawV - fMeans[j]) / (fStds[j] || 1);
+          }
+        }
+        const usesDec = !!(fold.estimator && fold.estimator.usesDecision);
+        const tVals = evalEstimatorScore(fold.estimator, xRe, usesDec);
+        for (let i = 0; i < X.length; i++) {
+          avg[i] += 1 / (1 + Math.exp(fold.a * tVals[i] + fold.b));
+        }
+      }
+      for (let i = 0; i < X.length; i++) avg[i] /= Math.max(1, folds.length);
+      return avg;
+    };
+  }
+  return (X) => evalEstimatorScore(bestModelObj, X, false);
+}
+
+function predictLinear(X, weights, intercept, useSigmoid = true, clampUnit = true) {
   const out = new Float64Array(X.length);
   for (let i = 0; i < X.length; i++) {
     const row = X[i];
     let z = intercept;
     for (let j = 0; j < weights.length; j++) z += weights[j] * row[j];
-    out[i] = useSigmoid ? sigmoid(z) : Math.max(0, Math.min(1, z));
+    out[i] = useSigmoid ? sigmoid(z) : clampUnit ? Math.max(0, Math.min(1, z)) : z;
   }
   return out;
 }
@@ -1106,55 +1181,134 @@ function trainRbfSvm(X, y, rng) {
   return (Xtest) => predictLinear(mapRbf(Xtest), clf.weights, clf.intercept, true);
 }
 
-function evaluateScores(name, modelType, yTest, scores, threshold = 0.5) {
-  let tn = 0, fp = 0, fn = 0, tp = 0, maeSum = 0, mseSum = 0, ySum = 0;
+function tuneThresholdFromProbs(yTrue, yProb) {
+  let bestT = 0.50;
+  let bestF1 = -1;
+  for (let pct = 20; pct <= 75; pct++) {
+    const t = pct / 100;
+    let tp = 0, fp = 0, fn = 0;
+    for (let i = 0; i < yTrue.length; i++) {
+      const p = yProb[i] >= t ? 1 : 0;
+      if (p === 1 && yTrue[i] === 1) tp++;
+      else if (p === 1 && yTrue[i] === 0) fp++;
+      else if (p === 0 && yTrue[i] === 1) fn++;
+    }
+    if (tp + fp === 0) continue;
+    const prec = tp / (tp + fp);
+    const rec = tp + fn > 0 ? tp / (tp + fn) : 0;
+    const f1 = prec + rec > 0 ? (2 * prec * rec) / (prec + rec) : 0;
+    if (f1 > bestF1 + 1e-9 || (Math.abs(f1 - bestF1) <= 1e-9 && Math.abs(t - 0.5) < Math.abs(bestT - 0.5))) {
+      bestF1 = f1;
+      bestT = t;
+    }
+  }
+  return Number(bestT.toFixed(4));
+}
+
+function fitPlattCalibration(rawProbs, yTrue) {
+  const X1d = Array.from(rawProbs, (p) => {
+    const safeP = Number.isFinite(p) ? p : 0.5;
+    const clipped = Math.max(1e-5, Math.min(1 - 1e-5, safeP));
+    return [Math.log(clipped / (1 - clipped))];
+  });
+  const lr = trainLogisticRegression(X1d, yTrue, 0.01, false, 140);
+  const w = Number.isFinite(lr.weights[0]) ? lr.weights[0] : 1.0;
+  const b = Number.isFinite(lr.intercept) ? lr.intercept : 0.0;
+  return { w, b };
+}
+
+function applyPlatt(rawProbs, platt) {
+  const out = new Float64Array(rawProbs.length);
+  for (let i = 0; i < rawProbs.length; i++) {
+    const safeP = Number.isFinite(rawProbs[i]) ? rawProbs[i] : 0.5;
+    const c = Math.max(1e-5, Math.min(1 - 1e-5, safeP));
+    const logit = Math.log(c / (1 - c));
+    out[i] = sigmoid(platt.w * logit + platt.b);
+  }
+  return out;
+}
+
+function evaluateScores(name, modelType, yTest, scores, threshold = 0.5, calibrated = false) {
+  let tn = 0, fp = 0, fn = 0, tp = 0, brierSum = 0;
+  const n = Math.max(1, yTest.length);
   for (let i = 0; i < yTest.length; i++) {
     const y = yTest[i], s = Math.max(0, Math.min(1, scores[i])), p = s >= threshold ? 1 : 0;
     if (y === 0 && p === 0) tn++; else if (y === 0 && p === 1) fp++; else if (y === 1 && p === 0) fn++; else tp++;
-    maeSum += Math.abs(y - s); mseSum += (y - s) ** 2; ySum += y;
+    brierSum += (y - s) ** 2;
   }
-  const n = Math.max(1, yTest.length), yMean = ySum / n;
-  let tss = 0; for (let i = 0; i < n; i++) tss += (yTest[i] - yMean) ** 2;
-  const r2 = tss > 1e-12 ? 1 - mseSum / tss : 0;
 
   const pairs = []; for (let i = 0; i < n; i++) pairs.push({ y: yTest[i], s: scores[i] });
   pairs.sort((a, b) => b.s - a.s);
   let totalP = 0; for (let i = 0; i < n; i++) if (pairs[i].y === 1) totalP++;
   const totalN = n - totalP, fprArr = [0], tprArr = [0];
-  let curTp = 0, curFp = 0, auc = 0, prevFpr = 0, prevTpr = 0;
+  let curTp = 0, curFp = 0, auc = 0, prAuc = 0, prevFpr = 0, prevTpr = 0, prevRec = 0;
   const stride = Math.max(1, Math.floor(n / 35));
   for (let i = 0; i < n; i++) {
     if (pairs[i].y === 1) curTp++; else curFp++;
-    const fpr = totalN ? curFp / totalN : 0, tpr = totalP ? curTp / totalP : 0;
+    const fpr = totalN ? curFp / totalN : 0;
+    const tpr = totalP ? curTp / totalP : 0;
+    const precAtI = curTp / (i + 1);
     auc += 0.5 * (fpr - prevFpr) * (tpr + prevTpr);
-    prevFpr = fpr; prevTpr = tpr;
+    if (pairs[i].y === 1) prAuc += precAtI * (tpr - prevRec);
+    prevFpr = fpr; prevTpr = tpr; prevRec = tpr;
     if (i % stride === 0 || i === n - 1) { fprArr.push(Number(fpr.toFixed(4))); tprArr.push(Number(tpr.toFixed(4))); }
   }
+  const topK = Math.min(10, n);
+  let topKPos = 0;
+  for (let i = 0; i < topK; i++) if (pairs[i].y === 1) topKPos++;
+  const precisionAt10 = topK > 0 ? topKPos / topK : 0;
+
   const acc = (tp + tn) / n, prec = tp + fp > 0 ? tp / (tp + fp) : 0, rec = tp + fn > 0 ? tp / (tp + fn) : 0;
   const spec = tn + fp > 0 ? tn / (tn + fp) : 0, f1 = prec + rec > 0 ? (2 * prec * rec) / (prec + rec) : 0;
 
   return {
-    model: name, type: modelType,
+    model: name, model_name: name, type: modelType, model_type: modelType,
+    target_task: "Attrition (Binary)", calibrated: Boolean(calibrated),
+    threshold: Number(threshold.toFixed(4)),
     accuracy: Number(acc.toFixed(4)), precision: Number(prec.toFixed(4)),
     recall: Number(rec.toFixed(4)), specificity: Number(spec.toFixed(4)),
-    f1_score: Number(f1.toFixed(4)), roc_auc: Number((totalP && totalN ? auc : 0.5).toFixed(4)),
-    r2_score: Number(r2.toFixed(4)), mae: Number((maeSum / n).toFixed(4)),
-    rmse: Number(Math.sqrt(mseSum / n).toFixed(4)),
+    f1_score: Number(f1.toFixed(4)),
+    roc_auc: Number((totalP && totalN ? auc : 0.5).toFixed(4)),
+    pr_auc: Number((totalP ? prAuc : 0).toFixed(4)),
+    brier_score: Number((brierSum / n).toFixed(4)),
+    precision_at_10: Number(precisionAt10.toFixed(4)),
     confusion_matrix: { tn, fp, fn, tp }, roc_curve: { fpr: fprArr, tpr: tprArr },
+  };
+}
+
+function evaluateRegressor(name, modelType, yTrue, yPred) {
+  const n = Math.max(1, yTrue.length);
+  let maeSum = 0, mseSum = 0, mapeSum = 0, ySum = 0;
+  for (let i = 0; i < n; i++) ySum += yTrue[i];
+  const yMean = ySum / n;
+  let tss = 0;
+  for (let i = 0; i < n; i++) {
+    const yt = yTrue[i], yp = Math.max(0, yPred[i]);
+    const diff = yt - yp;
+    maeSum += Math.abs(diff);
+    mseSum += diff * diff;
+    mapeSum += Math.abs(diff) / Math.max(1, Math.abs(yt));
+    tss += (yt - yMean) ** 2;
+  }
+  return {
+    model: name, model_name: name, type: modelType, model_type: modelType,
+    target_task: "MonthlyIncome ($)",
+    r2_score: Number((tss > 1e-12 ? 1 - mseSum / tss : 0).toFixed(4)),
+    mae: Number((maeSum / n).toFixed(2)),
+    rmse: Number(Math.sqrt(mseSum / n).toFixed(2)),
+    mape_pct: Number(((mapeSum / n) * 100).toFixed(2)),
   };
 }
 
 function fitNamedPredictor(name, X, y, rng) {
   switch (name) {
-    case "Logistic Regression": { const m = trainLogisticRegression(X, y, 1.0, true, 190); return (Xt) => predictLinear(Xt, m.weights, m.intercept, true); }
-    case "Linear Regression": { const m = trainRidge(X, y, 0.05); return (Xt) => predictLinear(Xt, m.weights, m.intercept, false); }
-    case "Ridge Regression": { const m = trainRidge(X, y, 10.0); return (Xt) => predictLinear(Xt, m.weights, m.intercept, false); }
+    case "Logistic Regression": { const m = trainLogisticRegression(X, y, 1.0, false, 190); return (Xt) => predictLinear(Xt, m.weights, m.intercept, true); }
+    case "Linear Regression": { const m = trainRidge(X, y, 0.05); return (Xt) => predictLinear(Xt, m.weights, m.intercept, false, false); }
+    case "Ridge Regression": { const m = trainRidge(X, y, 10.0); return (Xt) => predictLinear(Xt, m.weights, m.intercept, false, false); }
     case "Gaussian Naive Bayes": return trainGaussianNB(X, y);
     case "K-Nearest Neighbors (KNN)": return trainKNN(X, y, 7);
     case "Decision Tree Classifier": {
-      let pos = 0; for (let i = 0; i < y.length; i++) pos += y[i];
-      const neg = y.length - pos;
-      const w = y.map((v) => (v === 1 ? y.length / (2 * Math.max(1, pos)) : y.length / (2 * Math.max(1, neg))));
+      const w = new Float64Array(y.length).fill(1);
       const tr = buildTree(X, y, w, Array.from({ length: X.length }, (_, i) => i), 0, 6, 4, X[0].length, false, rng, "gini");
       return (Xt) => Xt.map((r) => evalTree(tr, r));
     }
@@ -1165,7 +1319,7 @@ function fitNamedPredictor(name, X, y, rng) {
     case "XGBoost Classifier": return trainGBDT(X, y, 32, 0.09, 4, 2.0, rng);
     case "AdaBoost Classifier": return trainAdaBoost(X, y, 26, rng);
     case "Support Vector Classifier (SVC)": return trainRbfSvm(X, y, rng);
-    default: { const m = trainLogisticRegression(X, y, 1.0, true, 190); return (Xt) => predictLinear(Xt, m.weights, m.intercept, true); }
+    default: { const m = trainLogisticRegression(X, y, 1.0, false, 190); return (Xt) => predictLinear(Xt, m.weights, m.intercept, true); }
   }
 }
 
@@ -1196,6 +1350,24 @@ function stratifiedSampleColumnarIndices(store, maxCount, rng) {
   return { yesIdx: yesAll.slice(0, nYes), noIdx: noAll.slice(0, nNo) };
 }
 
+function computeOOFTrainProbs(name, XTrain, yTrain, seedBase) {
+  const n = XTrain.length;
+  const oof = new Float64Array(n);
+  const kFolds = n >= 30 ? 3 : 2;
+  for (let fold = 0; fold < kFolds; fold++) {
+    const trX = [], trY = [], vaX = [], vaIdx = [];
+    for (let i = 0; i < n; i++) {
+      if (i % kFolds === fold) { vaX.push(XTrain[i]); vaIdx.push(i); }
+      else { trX.push(XTrain[i]); trY.push(yTrain[i]); }
+    }
+    if (!trX.length || !vaX.length) continue;
+    const fn = fitNamedPredictor(name, trX, trY, seededRng(seedBase + fold * 13));
+    const p = fn(vaX);
+    for (let j = 0; j < vaIdx.length; j++) oof[vaIdx[j]] = p[j];
+  }
+  return oof;
+}
+
 function trainAll13ClientModels(reqId, store, fallbackDefaults) {
   const rng = seededRng(42);
   const { yesIdx, noIdx } = stratifiedSampleColumnarIndices(store, MAX_BENCH_ROWS, rng);
@@ -1210,11 +1382,11 @@ function trainAll13ClientModels(reqId, store, fallbackDefaults) {
   const yTrain = trainRows.map((r) => (r.Attrition === "Yes" ? 1 : 0));
   const yTest = testRows.map((r) => (r.Attrition === "Yes" ? 1 : 0));
 
-  const enc = fitEncoder(trainRows);
+  const enc = fitEncoder(trainRows, NUMERIC_FEATURES, CATEGORICAL_FEATURES);
   const XTrain = transformRows(trainRows, enc);
   const XTest = transformRows(testRows, enc);
 
-  const modelSpecs = [
+  const classifierSpecs = [
     ["Logistic Regression", "Classification"],
     ["Random Forest Classifier", "Classification"],
     ["Gradient Boosting Classifier", "Classification"],
@@ -1225,46 +1397,114 @@ function trainAll13ClientModels(reqId, store, fallbackDefaults) {
     ["Support Vector Classifier (SVC)", "Classification"],
     ["K-Nearest Neighbors (KNN)", "Classification"],
     ["Gaussian Naive Bayes", "Classification"],
+  ];
+
+  const clsResults = [];
+  const rawOOFMap = {};
+  for (let i = 0; i < classifierSpecs.length; i++) {
+    const [name, mType] = classifierSpecs[i];
+    postProgress(reqId, 3, 40 + Math.round(((i + 1) / 13) * 34), `Calibrating & tuning ${name} (${i + 1}/13)`);
+    const oofProbs = computeOOFTrainProbs(name, XTrain, yTrain, 42 + i);
+    const tunedT = tuneThresholdFromProbs(yTrain, oofProbs);
+    const predFn = fitNamedPredictor(name, XTrain, yTrain, seededRng(42 + i));
+    clsResults.push(evaluateScores(name, mType, yTest, predFn(XTest), tunedT, false));
+    rawOOFMap[name] = oofProbs;
+  }
+
+  clsResults.sort((a, b) => (b.roc_auc !== a.roc_auc ? b.roc_auc - a.roc_auc : b.f1_score - a.f1_score));
+  const bestName = clsResults[0].model_name;
+
+  // Platt calibration on winning classifier via OOF training probabilities (no test leakage)
+  const platt = fitPlattCalibration(rawOOFMap[bestName], yTrain);
+  const calTrainOOF = applyPlatt(rawOOFMap[bestName], platt);
+  const bestThreshold = tuneThresholdFromProbs(yTrain, calTrainOOF);
+  const bestEvalFn = fitNamedPredictor(bestName, XTrain, yTrain, seededRng(42));
+  const calTestProbs = applyPlatt(bestEvalFn(XTest), platt);
+  clsResults[0] = evaluateScores(bestName, "Classification", yTest, calTestProbs, bestThreshold, true);
+
+  // Task 2: 3 Salary Valuation Regressors predicting continuous MonthlyIncome
+  const incEnc = fitEncoder(trainRows, INCOME_NUMERIC_FEATURES, CATEGORICAL_FEATURES);
+  const XTrainInc = transformRows(trainRows, incEnc);
+  const XTestInc = transformRows(testRows, incEnc);
+  const yTrainInc = trainRows.map((r) => safeNum(r.MonthlyIncome, 5000));
+  const yTestInc = testRows.map((r) => safeNum(r.MonthlyIncome, 5000));
+
+  const regSpecs = [
     ["Linear Regression", "Regression"],
     ["Ridge Regression", "Regression"],
     ["Random Forest Regressor", "Regression"],
   ];
-
-  const results = [];
-  for (let i = 0; i < modelSpecs.length; i++) {
-    const [name, mType] = modelSpecs[i];
-    postProgress(reqId, 3, 40 + Math.round(((i + 1) / modelSpecs.length) * 38), `Training ${name} (${i + 1}/13)`);
-    const predFn = fitNamedPredictor(name, XTrain, yTrain, seededRng(42 + i));
-    results.push(evaluateScores(name, mType, yTest, predFn(XTest)));
+  const regResults = [];
+  for (let i = 0; i < regSpecs.length; i++) {
+    const [rName, rType] = regSpecs[i];
+    postProgress(reqId, 3, 74 + i * 2, `Training Salary Regressor ${rName} (${11 + i}/13)`);
+    const rFn = fitNamedPredictor(rName, XTrainInc, yTrainInc, seededRng(200 + i));
+    regResults.push(evaluateRegressor(rName, rType, yTestInc, rFn(XTestInc)));
   }
+  regResults.sort((a, b) => (b.r2_score !== a.r2_score ? b.r2_score - a.r2_score : a.rmse - b.rmse));
+  const bestIncName = regResults[0].model_name;
 
-  results.sort((a, b) => (b.roc_auc !== a.roc_auc ? b.roc_auc - a.roc_auc : b.f1_score - a.f1_score));
-  const bestCls = results.find((m) => m.type === "Classification") || results[0];
-  const bestName = bestCls.model;
-
-  postProgress(reqId, 4, 80, `Refitting ${bestName} across active cohort...`);
-
-  const lrSlice = stratifiedSampleColumnarIndices(store, MAX_LR_FULL_ROWS, seededRng(77));
-  const lrRows = [...lrSlice.yesIdx, ...lrSlice.noIdx].map((i) => store.materializeRow(i, fallbackDefaults));
-  const fullEnc = fitEncoder(lrRows);
-  const XFullLr = transformRows(lrRows, fullEnc);
-  const yFullLr = lrRows.map((r) => (r.Attrition === "Yes" ? 1 : 0));
-  const lrFull = trainLogisticRegression(XFullLr, yFullLr, 1.0, true, 180);
+  postProgress(reqId, 4, 80, `Fitting out-of-fold ${bestName} + ${bestIncName}...`);
 
   const treeSlice = stratifiedSampleColumnarIndices(store, MAX_TREE_FULL_ROWS, seededRng(101));
-  const bestRows = [...treeSlice.yesIdx, ...treeSlice.noIdx].map((i) => store.materializeRow(i, fallbackDefaults));
+  const bestIdxList = [...treeSlice.yesIdx, ...treeSlice.noIdx];
+  const bestRows = bestIdxList.map((i) => store.materializeRow(i, fallbackDefaults));
+  const fullEnc = fitEncoder(bestRows, NUMERIC_FEATURES, CATEGORICAL_FEATURES);
   const XFullBest = transformRows(bestRows, fullEnc);
   const yFullBest = bestRows.map((r) => (r.Attrition === "Yes" ? 1 : 0));
-  const bestFullFn = fitNamedPredictor(bestName, XFullBest, yFullBest, seededRng(101));
+
+  // Compute leak-free 5-fold OOF probabilities for the sampled rows
+  const oofSampleMap = new Map();
+  const kOOF = bestRows.length >= 25 ? 5 : 2;
+  for (let fold = 0; fold < kOOF; fold++) {
+    const trX = [], trY = [], vaX = [], vaOrigIdx = [];
+    for (let i = 0; i < bestRows.length; i++) {
+      if (i % kOOF === fold) { vaX.push(XFullBest[i]); vaOrigIdx.push(bestIdxList[i]); }
+      else { trX.push(XFullBest[i]); trY.push(yFullBest[i]); }
+    }
+    if (!trX.length || !vaX.length) continue;
+    const fPred = fitNamedPredictor(bestName, trX, trY, seededRng(300 + fold));
+    const calVa = applyPlatt(fPred(vaX), platt);
+    for (let j = 0; j < vaOrigIdx.length; j++) oofSampleMap.set(vaOrigIdx[j], calVa[j]);
+  }
+
+  const bestRawFullFn = fitNamedPredictor(bestName, XFullBest, yFullBest, seededRng(101));
+  const bestCalFullFn = (Xt) => applyPlatt(bestRawFullFn(Xt), platt);
+
+  const fullIncEnc = fitEncoder(bestRows, INCOME_NUMERIC_FEATURES, CATEGORICAL_FEATURES);
+  const fullIncFn = fitNamedPredictor(bestIncName, transformRows(bestRows, fullIncEnc), bestRows.map((r) => safeNum(r.MonthlyIncome, 5000)), seededRng(105));
 
   return {
     bestModelName: bestName,
-    metricsData: { train_size: trainRows.length, test_size: testRows.length, best_model: bestName, models: results },
-    modelParams: { encoder: fullEnc, weights: lrFull.weights, intercept: lrFull.intercept, bestPredictFn: bestFullFn },
+    bestThreshold,
+    bestIncomeModelName: bestIncName,
+    oofSampleMap,
+    metricsData: {
+      train_size: trainRows.length,
+      test_size: testRows.length,
+      best_model: bestName,
+      best_roc_auc: clsResults[0].roc_auc,
+      best_pr_auc: clsResults[0].pr_auc,
+      best_brier_score: clsResults[0].brier_score,
+      best_threshold: bestThreshold,
+      calibrated: true,
+      best_regression_model: bestIncName,
+      best_regression_r2: regResults[0].r2_score,
+      scoring_mode: "Client JS Stratified OOF + Held-Out Scoring",
+      models: clsResults,
+      regression_models: regResults,
+    },
+    modelParams: {
+      encoder: fullEnc,
+      decisionThreshold: bestThreshold,
+      bestPredictFn: bestCalFullFn,
+      incomeEncoder: fullIncEnc,
+      incomePredictFn: fullIncFn,
+    },
   };
 }
 
-function analyzeReasons(record, benchmarks, attritionProb) {
+function analyzeReasons(record, benchmarks, attritionProb, predictedExpectedIncome = null, decisionThreshold = 0.30) {
   const riskReasons = [], protectiveFactors = [], actions = [];
   const jobRole = String(record.JobRole ?? "");
   const jobLevel = Math.round(safeNum(record.JobLevel, 1));
@@ -1285,7 +1525,6 @@ function analyzeReasons(record, benchmarks, attritionProb) {
   const stock = Math.round(safeNum(record.StockOptionLevel, 0));
   const travel = String(record.BusinessTravel ?? "Travel_Rarely");
   const age = Math.round(safeNum(record.Age, 30));
-  const marital = String(record.MaritalStatus ?? "Married");
 
   const peerMedian = benchmarks.role_level_median_income?.[`${jobRole}|${jobLevel}`] ?? benchmarks.role_median_income?.[jobRole] ?? benchmarks.overall_median_income ?? 4919;
   const eduMedian = benchmarks.education_median_income?.[String(eduLevel)] ?? benchmarks.overall_median_income ?? 4919;
@@ -1346,17 +1585,31 @@ function analyzeReasons(record, benchmarks, attritionProb) {
   }
   if (numCompanies >= 4) riskReasons.push({ category: "Job History", severity: "Medium", title: `Frequent Past Moves (${numCompanies} companies)`, detail: "Switching teams often in the past usually signals comfort changing jobs again." });
   if (yearsMgr === 0 && yearsCo >= 1) riskReasons.push({ category: "Manager Change", severity: "Low", title: "New Manager (< 1 yr together)", detail: "Recent manager shifts can create uncertainty around expectations." });
-  if (age <= 26 && marital === "Single") riskReasons.push({ category: "Mobility", severity: "Low", title: `High Career Mobility (Age ${age}, Single)`, detail: "Early-career single professionals tend to switch roles faster when better pay appears." });
+  if (age <= 26 && yearsCo <= 2) {
+    riskReasons.push({
+      category: "Early-Career Retention",
+      severity: "Low",
+      title: `Early-Tenure Mobility Window (Age ${age}, ${Math.round(yearsCo)} yr)`,
+      detail: "Early-career professionals in their first 2 years are sensitive to pay and growth benchmarks.",
+    });
+  }
   if (!riskReasons.length) riskReasons.push({ category: "Overall Check", severity: "Low", title: "Low Turnover Signals", detail: "Pay, hours, commute, and satisfaction sit in a healthy range right now." });
   if (!actions.length) actions.push("Keep pay aligned with peers and check in regularly on career goals.");
 
   const retentionPct = Number(((1 - attritionProb) * 100).toFixed(2));
   const riskPct = Number((attritionProb * 100).toFixed(2));
-  const riskTier = riskPct >= 55 ? "High Risk" : riskPct >= 30 ? "Moderate Risk" : "Low Risk";
+  const highCut = Math.max(20, Number((decisionThreshold * 100).toFixed(2)));
+  const modCut = Math.max(12, Number((highCut * 0.55).toFixed(2)));
+  const riskTier = riskPct >= highCut ? "High Risk" : riskPct >= modCut ? "Moderate Risk" : "Low Risk";
+  const expectedSal = predictedExpectedIncome !== null && predictedExpectedIncome > 0 ? Number(predictedExpectedIncome.toFixed(2)) : Number(peerMedian.toFixed(2));
+  const expGapPct = expectedSal > 0 ? Number((((income - expectedSal) / expectedSal) * 100).toFixed(2)) : Number(incomeGapPct.toFixed(2));
 
   return {
     attrition_risk_pct: riskPct, retention_pct: retentionPct, risk_tier: riskTier,
+    decision_threshold_pct: highCut,
     peer_median_income: Number(peerMedian.toFixed(2)),
+    predicted_expected_income: expectedSal,
+    income_vs_expected_pct: expGapPct,
     education_median_income: Number(eduMedian.toFixed(2)),
     income_vs_peer_pct: Number(incomeGapPct.toFixed(2)),
     risk_reasons: riskReasons.slice(0, 6), protective_factors: protectiveFactors.slice(0, 4),
@@ -1434,14 +1687,31 @@ function scoreColumnarRange(store, start, end, plan, defaults, mp, batchBuf) {
     }
   }
 
-  const lrProbs = predictLinear(X, mp.weights, mp.intercept, true);
-  const bestProbs = mp.bestPredictFn ? mp.bestPredictFn(X) : lrProbs;
+  const bestProbs = mp.bestPredictFn ? mp.bestPredictFn(X) : new Float64Array(count).fill(0.16);
   const out = new Float32Array(count);
   for (let i = 0; i < count; i++) {
-    const p = 0.55 * bestProbs[i] + 0.45 * lrProbs[i];
-    out[i] = p < 0.01 ? 0.01 : p > 0.99 ? 0.99 : p;
+    const p = bestProbs[i];
+    out[i] = p < 0.005 ? 0.005 : p > 0.995 ? 0.995 : p;
   }
   return out;
+}
+
+function predictExpectedIncomeJS(record) {
+  const mp = ACTIVE_STATE.modelParams;
+  if (!mp || !mp.incomePredictFn || !mp.incomeEncoder) return null;
+  const defaults = ACTIVE_STATE.overview.benchmarks.defaults;
+  const aligned = {};
+  for (const f of INCOME_NUMERIC_FEATURES) {
+    const val = record[f];
+    aligned[f] = val !== null && val !== undefined && val !== "" ? val : defaults[f];
+  }
+  for (const f of CATEGORICAL_FEATURES) {
+    const val = record[f];
+    aligned[f] = val !== null && val !== undefined && val !== "" ? val : defaults[f];
+  }
+  const X = transformRows([aligned], mp.incomeEncoder);
+  const pred = mp.incomePredictFn(X)[0];
+  return Math.max(500, Number(pred.toFixed(2)));
 }
 
 function scoreSingleRecord(record) {
@@ -1453,10 +1723,8 @@ function scoreSingleRecord(record) {
     aligned[f] = val !== null && val !== undefined && val !== "" ? val : defaults[f];
   }
   const X = transformRows([aligned], mp.encoder);
-  const lrProb = predictLinear(X, mp.weights, mp.intercept, true)[0];
-  const bestProb = mp.bestPredictFn ? mp.bestPredictFn(X)[0] : lrProb;
-  const blended = 0.55 * bestProb + 0.45 * lrProb;
-  return Math.max(0.01, Math.min(0.99, blended));
+  const prob = mp.bestPredictFn ? mp.bestPredictFn(X)[0] : 0.16;
+  return Math.max(0.005, Math.min(0.995, prob));
 }
 
 function insertTopK(heap, kLimit, rowIdx, prob) {
@@ -1482,9 +1750,36 @@ function insertTopK(heap, kLimit, rowIdx, prob) {
   }
 }
 
-function finalizeColumnStore(reqId, store, filename) {
+function validateColumnStore(store) {
   const n = store.length;
-  if (!n) throw new Error("The uploaded sheet contains 0 rows.");
+  if (!n) throw new Error("Uploaded spreadsheet is empty (0 rows).");
+  if (n < 10) {
+    throw new Error(`Uploaded spreadsheet has only ${n} row(s); at least 10 employee rows are required.`);
+  }
+  const missingReq = REQUIRED_CORE_COLUMNS.filter((c) => !store.has(c));
+  if (missingReq.length > 0) {
+    throw new Error(`Uploaded file is missing required HR column(s): ${missingReq.join(", ")}`);
+  }
+
+  for (const col of NUMERIC_FEATURES) {
+    if (!store.has(col)) continue;
+    const meta = store.cols[store.colIndex.get(col)];
+    if (!meta.isNum) {
+      throw new Error(`Numeric column '${col}' contains non-numeric text values.`);
+    }
+    const checkN = Math.min(n, 5000);
+    for (let i = 0; i < checkN; i++) {
+      const v = meta.chunks[i >>> 16][i & 65535];
+      if (Number.isNaN(v)) throw new Error(`Numeric column '${col}' contains missing/blank values.`);
+      if (col === "MonthlyIncome" && v <= 0) throw new Error("MonthlyIncome must be strictly positive (> 0); found negative or zero salary.");
+      if (col === "Age" && (v < 18 || v > 75)) throw new Error(`Age must be between 18 and 75 (found ${v}).`);
+    }
+  }
+}
+
+function finalizeColumnStore(reqId, store, filename) {
+  validateColumnStore(store);
+  const n = store.length;
   const fallbackDefaults = BASELINE.overview.benchmarks.defaults;
   const missingCols = ALL_FEATURES.filter((f) => !store.has(f));
 
@@ -1500,7 +1795,10 @@ function finalizeColumnStore(reqId, store, filename) {
         if (id === yId) yc++;
         else if (id === nId) nc++;
       }
-      hasValidTarget = yc + nc >= 20 && yc >= 2 && nc >= 2;
+      if (yc < 3 || nc < 3) {
+        throw new Error(`Attrition column must contain both 'Yes' and 'No' with at least 3 rows per class (Yes=${yc}, No=${nc}).`);
+      }
+      hasValidTarget = yc + nc >= 10 && yc >= 3 && nc >= 3;
     }
   }
 
@@ -1508,31 +1806,39 @@ function finalizeColumnStore(reqId, store, filename) {
 
   let retrained = false;
   let retrainNote = "";
+  let oofMap = null;
 
   if (hasValidTarget) {
     const trained = trainAll13ClientModels(reqId, store, fallbackDefaults);
+    oofMap = trained.oofSampleMap;
     const benchmarks = computeBenchmarksColumnar(store, fallbackDefaults);
     const dataInfo = computeDataInfoColumnar(store, true);
     const eda = computeEdaColumnar(store);
     ACTIVE_STATE = {
       datasetName: filename, retrained: true, store,
       overview: {
-        dataset_name: filename, retrained: true, best_model_name: trained.bestModelName,
+        dataset_name: filename, retrained: true,
+        engine_label: "Client-Side JS Engine (Fast Browser Approximation)",
+        calibrated: true,
+        best_model_name: trained.bestModelName,
+        decision_threshold: trained.bestThreshold,
+        best_income_model_name: trained.bestIncomeModelName,
         data_info: dataInfo, eda, models_report: trained.metricsData, benchmarks, ordinal_labels: ORDINAL_LABELS,
       },
       modelParams: trained.modelParams,
     };
     retrained = true;
-    retrainNote = `Trained 13 models on "${filename}" (${trained.bestModelName} led with ${trained.metricsData.models[0].roc_auc.toFixed(4)} ROC-AUC).`;
+    retrainNote = `Validated & trained 10 classifiers + 3 salary regressors (JS approximation) on "${filename}" (${trained.bestModelName} ROC-AUC ${trained.metricsData.models[0].roc_auc.toFixed(4)}, Brier ${trained.metricsData.models[0].brier_score.toFixed(4)}).`;
   } else {
     const benchmarks = computeBenchmarksColumnar(store, fallbackDefaults);
     const predArr = new Uint8Array(n);
     const plan = buildEncoderPlan(ACTIVE_STATE.modelParams.encoder);
+    const thr = ACTIVE_STATE.modelParams.decisionThreshold || 0.30;
     const batchBuf = [];
     for (let start = 0; start < n; start += SCORE_BATCH) {
       const end = Math.min(start + SCORE_BATCH, n);
       const probs = scoreColumnarRange(store, start, end, plan, benchmarks.defaults, ACTIVE_STATE.modelParams, batchBuf);
-      for (let i = 0; i < probs.length; i++) if (probs[i] >= 0.5) predArr[start + i] = 1;
+      for (let i = 0; i < probs.length; i++) if (probs[i] >= thr) predArr[start + i] = 1;
     }
     const dataInfo = computeDataInfoColumnar(store, false);
     const eda = computeEdaColumnar(store, predArr);
@@ -1540,29 +1846,45 @@ function finalizeColumnStore(reqId, store, filename) {
       ...ACTIVE_STATE, datasetName: filename, retrained: false, store,
       overview: { ...ACTIVE_STATE.overview, dataset_name: filename, retrained: false, data_info: dataInfo, eda, benchmarks },
     };
-    retrainNote = `No Attrition column found — scored ${n.toLocaleString()} employees using ${ACTIVE_STATE.overview.best_model_name} and updated EDA.`;
+    retrainNote = `Scored ${n.toLocaleString()} employees using calibrated ${ACTIVE_STATE.overview.best_model_name} and updated EDA.`;
   }
 
-  postProgress(reqId, 4, 88, `Scoring all ${n.toLocaleString()} employees cleanly in batches...`);
+  postProgress(reqId, 4, 88, `Scoring active staff cleanly in batches...`);
 
   const defaults = ACTIVE_STATE.overview.benchmarks.defaults;
   const plan = buildEncoderPlan(ACTIVE_STATE.modelParams.encoder);
+  const decThr = ACTIVE_STATE.modelParams.decisionThreshold || 0.30;
+  const highCut = Math.max(0.20, decThr);
+  const modCut = Math.max(0.12, highCut * 0.55);
+  const attrCol = hasValidTarget ? store.cols[store.colIndex.get("Attrition")] : null;
+  const attrYesId = attrCol && !attrCol.isNum ? (attrCol.dictMap.get("Yes") ?? -1) : -1;
+
   const batchBuf = [];
   let highRiskCount = 0;
   let modRiskCount = 0;
   let retSum = 0;
+  let excludedAttritedCount = 0;
+  let retainedPoolCount = 0;
   const topHeap = [];
 
   for (let start = 0; start < n; start += SCORE_BATCH) {
     const end = Math.min(start + SCORE_BATCH, n);
     const probs = scoreColumnarRange(store, start, end, plan, defaults, ACTIVE_STATE.modelParams, batchBuf);
     for (let i = 0; i < probs.length; i++) {
-      const p = probs[i];
+      const globalIdx = start + i;
+      const p = (oofMap && oofMap.has(globalIdx)) ? oofMap.get(globalIdx) : probs[i];
       const riskPct = p * 100;
-      if (riskPct >= 55) highRiskCount++;
-      else if (riskPct >= 30) modRiskCount++;
+      if (p >= highCut) highRiskCount++;
+      else if (p >= modCut) modRiskCount++;
       retSum += 100 - riskPct;
-      insertTopK(topHeap, 100, start + i, p);
+
+      const isAlreadyLeft = attrCol && attrYesId >= 0 && attrCol.chunks[globalIdx >>> 16][globalIdx & 65535] === attrYesId;
+      if (isAlreadyLeft) {
+        excludedAttritedCount++;
+      } else {
+        retainedPoolCount++;
+        insertTopK(topHeap, 100, globalIdx, p);
+      }
     }
     if (n >= 100000 && start % (SCORE_BATCH * 8) === 0) {
       const pct = 88 + Math.round((end / n) * 11);
@@ -1573,7 +1895,8 @@ function finalizeColumnStore(reqId, store, filename) {
   topHeap.sort((a, b) => b.prob - a.prob);
   const topScored = topHeap.map((entry, k) => {
     const rec = store.materializeRow(entry.idx, defaults);
-    const analysis = analyzeReasons(rec, ACTIVE_STATE.overview.benchmarks, entry.prob);
+    const expInc = predictExpectedIncomeJS(rec);
+    const analysis = analyzeReasons(rec, ACTIVE_STATE.overview.benchmarks, entry.prob, expInc, highCut);
     const attrs = {};
     for (let f = 0; f < ALL_FEATURES.length; f++) {
       const fk = ALL_FEATURES[f];
@@ -1587,6 +1910,7 @@ function finalizeColumnStore(reqId, store, filename) {
       job_level: Math.round(safeNum(rec.JobLevel, defaults.JobLevel)),
       age: Math.round(safeNum(rec.Age, defaults.Age)),
       monthly_income: safeNum(rec.MonthlyIncome, defaults.MonthlyIncome),
+      expected_income: analysis.predicted_expected_income,
       distance_from_home: safeNum(rec.DistanceFromHome, defaults.DistanceFromHome),
       over_time: String(rec.OverTime || defaults.OverTime),
       years_at_company: safeNum(rec.YearsAtCompany, defaults.YearsAtCompany),
@@ -1604,9 +1928,12 @@ function finalizeColumnStore(reqId, store, filename) {
 
   return {
     filename, retrained, retrain_note: retrainNote,
+    engine_label: ACTIVE_STATE.overview.engine_label,
     best_model_name: ACTIVE_STATE.overview.best_model_name,
+    best_income_model_name: ACTIVE_STATE.overview.best_income_model_name,
     total_employees: n, high_risk_count: highRiskCount, moderate_risk_count: modRiskCount,
     avg_retention_pct: avgRetention, missing_columns_filled: missingCols,
+    excluded_attrited_count: excludedAttritedCount, retained_pool_count: retainedPoolCount,
     top_10: topScored.slice(0, 10), all_scored: topScored,
     data_info: ACTIVE_STATE.overview.data_info, eda: ACTIVE_STATE.overview.eda,
     models_report: ACTIVE_STATE.overview.models_report, benchmarks: ACTIVE_STATE.overview.benchmarks,
@@ -1774,6 +2101,7 @@ async function ensureBaselineLoaded() {
 
 function resetBaselineState() {
   const mp = BASELINE.modelParams;
+  const incMod = mp.incomeModel;
   ACTIVE_STATE = {
     datasetName: BASELINE.overview.dataset_name,
     retrained: false,
@@ -1781,9 +2109,10 @@ function resetBaselineState() {
     overview: JSON.parse(JSON.stringify(BASELINE.overview)),
     modelParams: {
       encoder: mp.encoder,
-      weights: mp.weights,
-      intercept: mp.intercept,
-      bestPredictFn: buildBestPredictorFromSerialized(mp.bestModel),
+      decisionThreshold: mp.decisionThreshold || 0.30,
+      bestPredictFn: buildBestPredictorFromSerialized(mp.bestModel, mp.encoder),
+      incomeEncoder: incMod ? incMod.encoder : null,
+      incomePredictFn: incMod && incMod.model ? (X) => evalEstimatorScore(incMod.model, X, false) : null,
     },
   };
 }
@@ -1867,8 +2196,15 @@ self.onmessage = async (ev) => {
       result = queryDataFrameColumnar(ACTIVE_STATE.store, payload.page, payload.pageSize, payload.search, payload.attrition);
     } else if (action === "predict") {
       const prob = scoreSingleRecord(payload.attributes);
-      const analysis = analyzeReasons(payload.attributes, ACTIVE_STATE.overview.benchmarks, prob);
-      result = { ...analysis, model_used: ACTIVE_STATE.overview.best_model_name };
+      const expInc = predictExpectedIncomeJS(payload.attributes);
+      const thr = ACTIVE_STATE.modelParams.decisionThreshold || 0.30;
+      const analysis = analyzeReasons(payload.attributes, ACTIVE_STATE.overview.benchmarks, prob, expInc, thr);
+      result = {
+        ...analysis,
+        model_used: ACTIVE_STATE.overview.best_model_name,
+        income_model_used: ACTIVE_STATE.overview.best_income_model_name || "Random Forest Regressor",
+        calibrated: true,
+      };
     } else if (action === "analyzeSampleExcel") {
       postProgress(reqId, 1, 5, "Fetching sample_employees.xlsx...");
       const res = await fetch("data/sample_employees.xlsx");

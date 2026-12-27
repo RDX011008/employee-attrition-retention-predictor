@@ -179,9 +179,9 @@
           <span class="kpi-sub" id="kpiAttrSplit">—</span>
         </div>
         <div class="kpi-card">
-          <span class="kpi-label">Top Model (ROC-AUC)</span>
+          <span class="kpi-label">Calibrated Champion (ROC-AUC)</span>
           <strong class="kpi-value accent-text" id="kpiBestModel">—</strong>
-          <span class="kpi-sub" id="kpiBestAuc">13 models evaluated</span>
+          <span class="kpi-sub" id="kpiBestAuc">10 classifiers + 3 salary regressors</span>
         </div>
         <div class="kpi-card">
           <span class="kpi-label">Loaded File</span>
@@ -195,7 +195,7 @@
         <div class="card-header">
           <div>
             <h2>1. Upload Your Employee Sheet — Find Top 10 Flight Risks</h2>
-            <p>Start right here. Dropping a new file updates <strong>Data Info</strong>, <strong>EDA stories</strong>, all <strong>13 models</strong>, and your <strong>Top 10 risk list</strong>.</p>
+            <p>Start right here. Dropping a new file validates schema integrity, updates <strong>Data Info</strong>, <strong>EDA stories</strong>, <strong>10 calibrated classifiers + 3 salary regressors</strong>, and your active <strong>Top 10 risk list</strong>.</p>
           </div>
           <div class="header-actions">
             <a href="api/sample-excel" class="btn btn-outline" download>Download Sample Excel</a>
@@ -224,7 +224,7 @@
                 <span class="format-pill">.CSV</span>
               </div>
             </div>
-            <p class="drop-subnote">Handles small sheets up to <strong>1,000,000+ rows</strong> cleanly via background streaming (CSV recommended at 1M scale). Include <code>Attrition</code> (Yes/No) to retrain all 13 models.</p>
+            <p class="drop-subnote">Supports up to <strong>1,000,000+ rows</strong> via streaming worker (strictly validated; sensitive Gender &amp; MaritalStatus excluded from modeling). Include <code>Attrition</code> (Yes/No) to retrain all models.</p>
           </div>
         </div>
 
@@ -269,6 +269,7 @@
             <span class="pill pill-warn" id="summaryModRisk">0 Moderate Risk</span>
             <span class="pill pill-success" id="summaryAvgRetention">Avg Retention: —%</span>
           </div>
+          <div class="alert info hidden" id="top10ExcludedBanner"></div>
 
           <div class="hover-insight-banner" id="top10HoverInsight">
             <span class="insight-tag">Cursor Insight</span>
@@ -306,6 +307,7 @@
             <p>Inspect data health, column types, completeness bars, and filter live employee records.</p>
           </div>
           <div class="subtab-pills">
+            <span class="badge badge-cls" id="activeEngineBadge">Detecting Engine...</span>
             <span class="badge badge-info" id="activeDatasetBadge">Company Baseline Dataset (1,470)</span>
           </div>
         </div>
@@ -519,17 +521,17 @@
         </div>
       </section>
 
-      <!-- 4. 13 CLASSIFICATION & REGRESSION MODELS COMPARISON TABLE -->
+      <!-- 4. CALIBRATED ATTRITION CLASSIFIERS & SALARY VALUATION REGRESSORS -->
       <section class="card">
         <div class="card-header">
           <div>
-            <h2>4. All 13 Classification &amp; Regression Models — Scoreboard</h2>
-            <p>Tested on an 80/20 stratified holdout (<span id="splitSummary">—</span>). Filter model families or hover any row to compare performance.</p>
+            <h2>4. Calibrated Attrition Classifiers (10) &amp; Salary Regressors (3)</h2>
+            <p>Evaluated on 80/20 stratified holdout (<span id="splitSummary">—</span>). Classifiers predict <code>Attrition</code> with CV-tuned F1 thresholds &amp; Platt calibration; regressors benchmark fair <code>MonthlyIncome</code>.</p>
           </div>
           <div class="model-filter-pills" id="modelFilterPills">
-            <button type="button" class="filter-pill active" data-filter="All">All (13)</button>
-            <button type="button" class="filter-pill" data-filter="Classification">Classification (10)</button>
-            <button type="button" class="filter-pill" data-filter="Regression">Regression (3)</button>
+            <button type="button" class="filter-pill active" data-filter="All">All Tasks (13)</button>
+            <button type="button" class="filter-pill" data-filter="Classification">Classifiers (10)</button>
+            <button type="button" class="filter-pill" data-filter="Regression">Salary Regressors (3)</button>
           </div>
         </div>
 
@@ -538,27 +540,48 @@
 
         <div class="hover-insight-banner" id="modelsHoverInsight">
           <span class="insight-tag">Cursor Insight</span>
-          <span class="insight-text">Hover over any model row below to see how well it catches flight risks versus false alarms.</span>
+          <span class="insight-text">Hover over any classifier row below to inspect ROC-AUC, PR-AUC, Brier calibration, tuned threshold, and Precision@10.</span>
         </div>
 
-        <div class="table-wrap">
-          <table class="data-table" id="modelsTable">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Model Name</th>
-                <th>Family</th>
-                <th>Accuracy</th>
-                <th>Precision</th>
-                <th>Recall</th>
-                <th>Specificity</th>
-                <th>F1 Score</th>
-                <th>ROC-AUC</th>
-                <th>R² / Error</th>
-              </tr>
-            </thead>
-            <tbody id="modelsTbody"></tbody>
-          </table>
+        <div id="clsSectionWrap">
+          <div class="table-wrap">
+            <table class="data-table" id="modelsTable">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Classifier</th>
+                  <th>Calibration</th>
+                  <th>ROC-AUC</th>
+                  <th>PR-AUC</th>
+                  <th>Brier Score</th>
+                  <th>F1 @ Thr</th>
+                  <th>Precision@10</th>
+                  <th>Acc / Prec / Rec / Spec</th>
+                </tr>
+              </thead>
+              <tbody id="modelsTbody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="regSectionWrap" class="mt-20">
+          <h3 style="margin:0 0 8px">Task 2 — Salary Valuation Regression Scoreboard (Predicting Fair MonthlyIncome $)</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="regModelsTable">
+              <thead>
+                <tr>
+                  <th>Rank</th>
+                  <th>Regression Model</th>
+                  <th>Target Variable</th>
+                  <th>R&sup2; Score</th>
+                  <th>MAE ($/mo)</th>
+                  <th>RMSE ($/mo)</th>
+                  <th>MAPE (%)</th>
+                </tr>
+              </thead>
+              <tbody id="regModelsTbody"></tbody>
+            </table>
+          </div>
         </div>
 
         <div class="chart-grid-2 mt-20">
@@ -589,7 +612,7 @@
             <div class="card-header">
               <div>
                 <h2>Employee Profile Simulator</h2>
-                <p>Edit any attribute or load an uploaded row—your predicted retention % and reasons update live on the right.</p>
+                <p>Edit any attribute or load an active row—predicted calibrated retention % updates live (sensitive Gender &amp; MaritalStatus excluded).</p>
               </div>
               <button id="btnResetDefaults" class="btn btn-outline btn-sm" type="button">Reset Defaults</button>
             </div>
@@ -649,8 +672,8 @@
                 <div class="form-sec-head">
                   <span class="form-sec-badge">04</span>
                   <div>
-                    <h3>Background Details</h3>
-                    <p>Age, prior employers, recent training sessions, and family status</p>
+                    <h3>Experience &amp; Background</h3>
+                    <p>Age, prior employers, and recent training sessions</p>
                   </div>
                 </div>
                 <div class="form-grid" id="groupPersonal"></div>
@@ -684,10 +707,13 @@
             </div>
 
             <div class="salary-benchmark-box" id="salaryBenchmarkBox">
-              <div class="bench-title">Salary vs. Peer Median</div>
+              <div class="bench-title">Salary vs. Peers &amp; Regression Expected Pay</div>
               <div class="bench-row">
                 <span>Your Input: <strong id="benchInputInc">—</strong></span>
                 <span>Peer Median: <strong id="benchPeerInc">—</strong></span>
+              </div>
+              <div class="bench-row" style="margin-top:4px">
+                <span>ML Expected Pay: <strong id="benchExpectedInc">—</strong></span>
               </div>
               <div class="bench-diff" id="benchDiffText">—</div>
             </div>

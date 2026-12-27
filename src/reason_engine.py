@@ -21,24 +21,31 @@ def _safe_int(val: Any, default: int = 0) -> int:
     return int(round(_safe_float(val, float(default))))
 
 
-def prepare_feature_frame(records: list[dict[str, Any]], defaults: dict[str, Any]) -> pd.DataFrame:
-    """Build a clean DataFrame aligned strictly to ALL_MODEL_FEATURES."""
+def prepare_feature_frame(
+    records: list[dict[str, Any]],
+    defaults: dict[str, Any],
+    feature_cols: list[str] | None = None,
+) -> pd.DataFrame:
+    """Build a clean DataFrame aligned strictly to feature_cols (defaults to ALL_MODEL_FEATURES)."""
+    cols = list(ALL_MODEL_FEATURES if feature_cols is None else feature_cols)
     rows = []
     for rec in records:
         row = {}
-        for feat in ALL_MODEL_FEATURES:
+        for feat in cols:
             val = rec.get(feat, defaults.get(feat))
             if val is None or (isinstance(val, float) and np.isnan(val)) or val == "":
                 val = defaults.get(feat)
             row[feat] = val
         rows.append(row)
-    return pd.DataFrame(rows, columns=ALL_MODEL_FEATURES)
+    return pd.DataFrame(rows, columns=cols)
 
 
 def analyze_reasons(
     record: dict[str, Any],
     benchmarks: dict[str, Any],
     attrition_prob: float,
+    predicted_expected_income: float | None = None,
+    decision_threshold: float = 0.40,
 ) -> dict[str, Any]:
     """Generate explainable attrition risk drivers, protective factors, and HR actions."""
     risk_reasons: list[dict[str, str]] = []
@@ -64,7 +71,6 @@ def analyze_reasons(
     stock = _safe_int(record.get("StockOptionLevel", 0), 0)
     travel = str(record.get("BusinessTravel", "Travel_Rarely"))
     age = _safe_int(record.get("Age", 30), 30)
-    marital = str(record.get("MaritalStatus", "Married"))
 
     role_level_key = f"{job_role}|{job_level}"
     peer_median = benchmarks.get("role_level_median_income", {}).get(
@@ -296,13 +302,13 @@ def analyze_reasons(
             }
         )
 
-    if age <= 26 and marital == "Single":
+    if age <= 26 and years_co <= 2:
         risk_reasons.append(
             {
-                "category": "Mobility",
+                "category": "Early-Career Retention",
                 "severity": "Low",
-                "title": f"High Career Mobility (Age {age}, Single)",
-                "detail": "Early-career single professionals tend to switch roles faster when better pay appears.",
+                "title": f"Early-Tenure Mobility Window (Age {age}, {years_co:.0f} yr)",
+                "detail": "Early-career professionals in their first 2 years are sensitive to pay and growth benchmarks.",
             }
         )
 
@@ -322,18 +328,34 @@ def analyze_reasons(
 
     retention_pct = round((1.0 - attrition_prob) * 100.0, 2)
     risk_pct = round(attrition_prob * 100.0, 2)
-    if risk_pct >= 55:
+    high_cut = max(20.0, round(float(decision_threshold) * 100.0, 2))
+    mod_cut = max(12.0, round(high_cut * 0.55, 2))
+    if risk_pct >= high_cut:
         tier = "High Risk"
-    elif risk_pct >= 30:
+    elif risk_pct >= mod_cut:
         tier = "Moderate Risk"
     else:
         tier = "Low Risk"
+
+    expected_sal = (
+        round(float(predicted_expected_income), 2)
+        if predicted_expected_income is not None and predicted_expected_income > 0
+        else round(float(peer_median), 2)
+    )
+    expected_gap_pct = (
+        round(((income - expected_sal) / expected_sal) * 100.0, 2)
+        if expected_sal > 0
+        else round(float(income_gap_pct), 2)
+    )
 
     return {
         "attrition_risk_pct": risk_pct,
         "retention_pct": retention_pct,
         "risk_tier": tier,
+        "decision_threshold_pct": high_cut,
         "peer_median_income": round(float(peer_median), 2),
+        "predicted_expected_income": expected_sal,
+        "income_vs_expected_pct": expected_gap_pct,
         "education_median_income": round(float(edu_median), 2),
         "income_vs_peer_pct": round(float(income_gap_pct), 2),
         "risk_reasons": risk_reasons[:6],

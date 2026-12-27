@@ -42,8 +42,6 @@ const FORM_GROUPS = {
   ],
   groupPersonal: [
     { key: "Age", label: "Age", type: "number", min: 18, max: 65 },
-    { key: "Gender", label: "Gender", type: "select" },
-    { key: "MaritalStatus", label: "Marital Status", type: "select" },
     { key: "NumCompaniesWorked", label: "Num Companies Worked", type: "number", min: 0, max: 15 },
     { key: "TrainingTimesLastYear", label: "Training Times Last Year", type: "number", min: 0, max: 10 },
   ],
@@ -174,15 +172,23 @@ function renderKPIs(uploadMeta = null) {
     document.getElementById("kpiAttrSplit").textContent = `${yesP} High-Risk vs ${noP} Retained`;
   }
 
-  document.getElementById("kpiBestModel").textContent = best.model;
-  document.getElementById("kpiBestAuc").textContent = `ROC-AUC ${best.roc_auc.toFixed(4)} | F1 ${best.f1_score.toFixed(4)}`;
+  document.getElementById("kpiBestModel").textContent = best.model_name || best.model;
+  document.getElementById("kpiBestAuc").textContent =
+    `ROC-AUC ${best.roc_auc.toFixed(4)} | PR-AUC ${(best.pr_auc ?? 0).toFixed(4)} | Brier ${(best.brier_score ?? 0).toFixed(4)}`;
+
+  const engBadge = document.getElementById("activeEngineBadge");
+  if (engBadge) {
+    const label = OVERVIEW.engine_label || (USE_STATIC_ENGINE ? "Client-Side JS Engine (Fast Approximation)" : "Python Scikit-Learn Engine (Authoritative)");
+    engBadge.textContent = label;
+    engBadge.className = `badge ${USE_STATIC_ENGINE ? "badge-mod" : "badge-cls"}`;
+  }
 
   const uploadEl = document.getElementById("kpiUploadCount");
   if (uploadMeta) {
     uploadEl.textContent = uploadMeta.filename;
     uploadEl.title = uploadMeta.filename;
     document.getElementById("kpiUploadSub").textContent = uploadMeta.retrained
-      ? `Retrained all 13 models | Avg Retention ${uploadMeta.avg_retention_pct}%`
+      ? `Retrained calibrated models | Avg Retention ${uploadMeta.avg_retention_pct}%`
       : `Scored sheet | Avg Retention ${uploadMeta.avg_retention_pct}%`;
     document.getElementById("activeDatasetBadge").textContent = `${uploadMeta.filename} (${info.rows.toLocaleString()} rows)`;
   } else {
@@ -463,6 +469,14 @@ async function handleUploadSuccess(data) {
   document.getElementById("summaryHighRisk").textContent = `${data.high_risk_count.toLocaleString()} High Risk`;
   document.getElementById("summaryModRisk").textContent = `${data.moderate_risk_count.toLocaleString()} Moderate Risk`;
   document.getElementById("summaryAvgRetention").textContent = `Avg Retention: ${data.avg_retention_pct}%`;
+  const exclBanner = document.getElementById("top10ExcludedBanner");
+  if (exclBanner) {
+    const excl = Number(data.excluded_attrited_count || 0);
+    const pool = Number(data.retained_pool_count || data.total_employees);
+    const modeNote = (data.models_report && data.models_report.scoring_mode) || "Calibrated Out-of-Fold Scoring";
+    exclBanner.textContent = `${modeNote}: Ranked Top 10 active retained employees (${pool.toLocaleString()} active pool; excluded ${excl.toLocaleString()} already-departed rows with Attrition=Yes).`;
+    exclBanner.classList.remove("hidden");
+  }
   document.getElementById("top10Container").classList.remove("hidden");
 
   const top10HoverEl = document.getElementById("top10HoverInsight");
@@ -603,83 +617,138 @@ function attachHoverInference(plotId, boxId, defaultMsg, resolver) {
 let ACTIVE_MODEL_FILTER = "All";
 
 function renderModelsTable(report) {
-  document.getElementById("splitSummary").textContent = `${report.train_size} train / ${report.test_size} test`;
+  const trSz = report.train_size ?? report.train_rows ?? "—";
+  const teSz = report.test_size ?? report.test_rows ?? "—";
+  document.getElementById("splitSummary").textContent = `${trSz} train / ${teSz} test`;
 
-  // Top 3 Champion Arena Cards
-  const top3 = report.models.slice(0, 3);
-  document.getElementById("championModelsStrip").innerHTML = top3
-    .map((m, idx) => {
-      const crown = idx === 0 ? "#1 CHAMPION" : idx === 1 ? "#2 RUNNER-UP" : "#3 CONTENDER";
-      return `
-      <article class="arena-card ${idx === 0 ? "arena-champion" : ""}">
+  const clsModels = report.models || [];
+  const regModels = report.regression_models || [];
+  const clsChamp = clsModels[0];
+  const f1Champ = clsModels.reduce((best, cur) => (cur.f1_score > best.f1_score ? cur : best), clsChamp);
+  const regChamp = regModels[0];
+
+  const arenaCards = [];
+  if (clsChamp) {
+    const cName = clsChamp.model_name || clsChamp.model;
+    arenaCards.push(`
+      <article class="arena-card arena-champion">
         <div class="arena-head">
-          <span class="arena-rank-pill">${crown}</span>
-          <span class="badge ${m.type === "Classification" ? "badge-cls" : "badge-reg"}">${m.type}</span>
+          <span class="arena-rank-pill">CALIBRATED CHAMPION</span>
+          <span class="badge badge-cls">Attrition Classifier</span>
         </div>
-        <h3 class="arena-title">${m.model}</h3>
+        <h3 class="arena-title">${cName}</h3>
         <div class="arena-metrics-mini">
-          <div class="arena-metric-box"><span>ROC-AUC</span><strong>${m.roc_auc.toFixed(4)}</strong></div>
-          <div class="arena-metric-box"><span>F1 Score</span><strong>${m.f1_score.toFixed(4)}</strong></div>
-          <div class="arena-metric-box"><span>Accuracy</span><strong>${(m.accuracy * 100).toFixed(1)}%</strong></div>
+          <div class="arena-metric-box"><span>ROC-AUC</span><strong>${clsChamp.roc_auc.toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>PR-AUC</span><strong>${(clsChamp.pr_auc ?? 0).toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>Brier</span><strong>${(clsChamp.brier_score ?? 0).toFixed(4)}</strong></div>
         </div>
-        <p class="arena-note">Catches ${(m.recall * 100).toFixed(1)}% of actual exits &middot; RMSE ${m.rmse.toFixed(4)}</p>
-      </article>`;
-    })
-    .join("");
+        <p class="arena-note">Tuned F1 <strong>${clsChamp.f1_score.toFixed(4)}</strong> @ threshold ${(clsChamp.threshold ?? 0.5).toFixed(2)} &middot; Precision@10 ${((clsChamp.precision_at_10 ?? 0) * 100).toFixed(0)}%</p>
+      </article>`);
+  }
+  if (f1Champ) {
+    const fName = f1Champ.model_name || f1Champ.model;
+    arenaCards.push(`
+      <article class="arena-card">
+        <div class="arena-head">
+          <span class="arena-rank-pill">BEST F1 / RECALL BALANCE</span>
+          <span class="badge badge-cls">Tuned Threshold</span>
+        </div>
+        <h3 class="arena-title">${fName}</h3>
+        <div class="arena-metrics-mini">
+          <div class="arena-metric-box"><span>F1 Score</span><strong>${f1Champ.f1_score.toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>Recall</span><strong>${(f1Champ.recall * 100).toFixed(1)}%</strong></div>
+          <div class="arena-metric-box"><span>Precision</span><strong>${(f1Champ.precision * 100).toFixed(1)}%</strong></div>
+        </div>
+        <p class="arena-note">Optimal F1 threshold: ${(f1Champ.threshold ?? 0.5).toFixed(2)} (specificity ${(f1Champ.specificity * 100).toFixed(1)}%)</p>
+      </article>`);
+  }
+  if (regChamp) {
+    const rName = regChamp.model_name || regChamp.model;
+    arenaCards.push(`
+      <article class="arena-card">
+        <div class="arena-head">
+          <span class="arena-rank-pill">SALARY VALUATION CHAMPION</span>
+          <span class="badge badge-reg">MonthlyIncome Regressor</span>
+        </div>
+        <h3 class="arena-title">${rName}</h3>
+        <div class="arena-metrics-mini">
+          <div class="arena-metric-box"><span>R&sup2;</span><strong>${regChamp.r2_score.toFixed(4)}</strong></div>
+          <div class="arena-metric-box"><span>MAE</span><strong>$${Math.round(regChamp.mae).toLocaleString()}</strong></div>
+          <div class="arena-metric-box"><span>RMSE</span><strong>$${Math.round(regChamp.rmse).toLocaleString()}</strong></div>
+        </div>
+        <p class="arena-note">Predicts fair MonthlyIncome ($) for skills-vs-pay gap checks.</p>
+      </article>`);
+  }
+  document.getElementById("championModelsStrip").innerHTML = arenaCards.join("");
 
   const drawRows = () => {
-    const filtered = report.models
-      .map((m, globalIdx) => ({ m, globalRank: globalIdx + 1 }))
-      .filter((item) => ACTIVE_MODEL_FILTER === "All" || item.m.type === ACTIVE_MODEL_FILTER);
+    const clsWrap = document.getElementById("clsSectionWrap");
+    const regWrap = document.getElementById("regSectionWrap");
+    if (clsWrap) clsWrap.style.display = ACTIVE_MODEL_FILTER === "Regression" ? "none" : "block";
+    if (regWrap) regWrap.style.display = ACTIVE_MODEL_FILTER === "Classification" ? "none" : "block";
 
     const tbody = document.getElementById("modelsTbody");
-    tbody.innerHTML = filtered
-      .map(({ m, globalRank }) => {
-        const typeBadge = m.type === "Classification" ? "badge-cls" : "badge-reg";
+    tbody.innerHTML = clsModels
+      .map((m, idx) => {
+        const globalRank = idx + 1;
+        const mName = m.model_name || m.model;
         const rankClass = globalRank <= 3 ? `rank-${globalRank}` : "";
         const aucPct = Math.max(5, Math.min(100, Math.round(m.roc_auc * 100)));
         const f1Pct = Math.max(4, Math.min(100, Math.round(m.f1_score * 100)));
+        const calBadge = m.calibrated ? '<span class="badge badge-info">Calibrated (Platt)</span>' : '<span class="badge badge-cls">Raw</span>';
         return `
         <tr class="${globalRank === 1 ? "best-row" : ""}" data-rank="${globalRank}">
           <td><span class="rank-circle ${rankClass}">${globalRank}</span></td>
-          <td><strong>${m.model}</strong>${globalRank === 1 ? ' <span class="badge badge-info">Best</span>' : ""}</td>
-          <td><span class="badge ${typeBadge}">${m.type}</span></td>
-          <td>${(m.accuracy * 100).toFixed(2)}%</td>
-          <td>${(m.precision * 100).toFixed(2)}%</td>
-          <td>${(m.recall * 100).toFixed(2)}%</td>
-          <td>${(m.specificity * 100).toFixed(2)}%</td>
-          <td>
-            <div class="inline-score-cell">
-              <span><strong>${m.f1_score.toFixed(4)}</strong></span>
-              <div class="score-mini-bar"><div class="score-mini-fill fill-f1" style="width:${f1Pct}%"></div></div>
-            </div>
-          </td>
+          <td><strong>${mName}</strong>${globalRank === 1 ? ' <span class="badge badge-info">Winner</span>' : ""}</td>
+          <td>${calBadge}</td>
           <td>
             <div class="inline-score-cell">
               <span><strong>${m.roc_auc.toFixed(4)}</strong></span>
               <div class="score-mini-bar"><div class="score-mini-fill" style="width:${aucPct}%"></div></div>
             </div>
           </td>
+          <td><strong>${(m.pr_auc ?? 0).toFixed(4)}</strong></td>
+          <td><strong>${(m.brier_score ?? 0).toFixed(4)}</strong></td>
           <td>
-            <span style="font-size:14px">R² ${m.r2_score.toFixed(3)}</span><br />
-            <small style="color:#475569;font-size:13.5px">MAE ${m.mae.toFixed(3)} &middot; RMSE ${m.rmse.toFixed(3)}</small>
+            <div class="inline-score-cell">
+              <span><strong>${m.f1_score.toFixed(4)}</strong> <small>@ ${(m.threshold ?? 0.5).toFixed(2)}</small></span>
+              <div class="score-mini-bar"><div class="score-mini-fill fill-f1" style="width:${f1Pct}%"></div></div>
+            </div>
           </td>
+          <td><strong>${((m.precision_at_10 ?? 0) * 100).toFixed(0)}%</strong></td>
+          <td style="font-size:13.5px">${(m.accuracy * 100).toFixed(1)}% &middot; ${(m.precision * 100).toFixed(1)}% &middot; ${(m.recall * 100).toFixed(1)}% &middot; ${(m.specificity * 100).toFixed(1)}%</td>
         </tr>`;
       })
       .join("");
 
+    const regBody = document.getElementById("regModelsTbody");
+    if (regBody) {
+      regBody.innerHTML = regModels
+        .map((r, idx) => {
+          const rName = r.model_name || r.model;
+          return `
+          <tr class="${idx === 0 ? "best-row" : ""}">
+            <td><span class="rank-circle ${idx === 0 ? "rank-1" : ""}">${idx + 1}</span></td>
+            <td><strong>${rName}</strong>${idx === 0 ? ' <span class="badge badge-reg">Best Salary Model</span>' : ""}</td>
+            <td>${r.target_task || "MonthlyIncome ($)"}</td>
+            <td><strong>${r.r2_score.toFixed(4)}</strong></td>
+            <td>$${Number(r.mae).toLocaleString()}</td>
+            <td>$${Number(r.rmse).toLocaleString()}</td>
+            <td>${(r.mape_pct ?? 0).toFixed(2)}%</td>
+          </tr>`;
+        })
+        .join("");
+    }
+
     const modelHoverEl = document.getElementById("modelsHoverInsight");
     tbody.querySelectorAll("tr").forEach((tr) => {
       const rank = Number(tr.dataset.rank);
-      const m = report.models[rank - 1];
+      const m = clsModels[rank - 1];
+      const mName = m.model_name || m.model;
       tr.addEventListener("mouseenter", () => {
         modelHoverEl.classList.add("active-hover");
-        const catchNote =
-          m.recall >= 0.6
-            ? `catches ${(m.recall * 100).toFixed(1)}% of actual leavers (high recall)`
-            : `is conservative on alerts (${(m.precision * 100).toFixed(1)}% precision, ${(m.specificity * 100).toFixed(1)}% specificity)`;
         modelHoverEl.innerHTML = `<span class="insight-tag">Rank #${rank}</span>
-          <span><strong>${m.model}</strong> ranks #${rank} with <strong>${m.roc_auc.toFixed(4)} ROC-AUC</strong> (${(m.accuracy * 100).toFixed(2)}% accuracy, ${m.rmse.toFixed(4)} RMSE) — it ${catchNote}.</span>`;
+          <span><strong>${mName}</strong>: ROC-AUC <strong>${m.roc_auc.toFixed(4)}</strong>, PR-AUC <strong>${(m.pr_auc ?? 0).toFixed(4)}</strong>, Brier <strong>${(m.brier_score ?? 0).toFixed(4)}</strong>, F1 <strong>${m.f1_score.toFixed(4)}</strong> at threshold ${(m.threshold ?? 0.5).toFixed(2)}.</span>`;
       });
     });
   };
@@ -698,30 +767,39 @@ function renderModelsTable(report) {
   drawRows();
 
   const layoutBase = { margin: { t: 42, b: 95, l: 52, r: 16 }, font: { family: "Inter, sans-serif", size: 12.5 } };
+  const xNames = clsModels.map((m) => (m.model_name || m.model).replace(" Classifier", ""));
 
   Plotly.newPlot(
     "chartModelBars",
     [
       {
-        x: report.models.map((m) => m.model),
-        y: report.models.map((m) => m.roc_auc),
+        x: xNames,
+        y: clsModels.map((m) => m.roc_auc),
         name: "ROC-AUC",
         type: "bar",
         marker: { color: "#2563eb" },
         hovertemplate: "<b>%{x}</b><br>ROC-AUC: %{y:.4f}<extra></extra>",
       },
       {
-        x: report.models.map((m) => m.model),
-        y: report.models.map((m) => m.f1_score),
-        name: "F1 Score",
+        x: xNames,
+        y: clsModels.map((m) => m.pr_auc ?? 0),
+        name: "PR-AUC",
         type: "bar",
         marker: { color: "#059669" },
+        hovertemplate: "<b>%{x}</b><br>PR-AUC: %{y:.4f}<extra></extra>",
+      },
+      {
+        x: xNames,
+        y: clsModels.map((m) => m.f1_score),
+        name: "Tuned F1",
+        type: "bar",
+        marker: { color: "#d97706" },
         hovertemplate: "<b>%{x}</b><br>F1 Score: %{y:.4f}<extra></extra>",
       },
     ],
     {
       ...layoutBase,
-      title: "ROC-AUC vs F1 Score (All 13 Models)",
+      title: "ROC-AUC, PR-AUC & Tuned F1 (10 Attrition Classifiers)",
       barmode: "group",
       xaxis: { tickangle: -32, automargin: true },
       yaxis: { range: [0, 1.05] },
@@ -733,22 +811,26 @@ function renderModelsTable(report) {
   attachHoverInference(
     "chartModelBars",
     "hoverModelBars",
-    "Hover any model bar to compare ranking, ROC-AUC, and F1 score.",
+    "Hover any classifier bar to compare ROC-AUC, PR-AUC, and tuned F1 score.",
     (pt) => {
       const idx = pt.pointIndex;
-      const m = report.models[idx];
+      const m = clsModels[idx];
       if (!m) return null;
-      return `<strong>#${idx + 1} ${m.model}</strong> (${m.type}): ROC-AUC is <strong>${m.roc_auc.toFixed(4)}</strong>, F1 is <strong>${m.f1_score.toFixed(4)}</strong>, catching ${(m.recall * 100).toFixed(1)}% of leavers cleanly.`;
+      const mName = m.model_name || m.model;
+      return `<strong>#${idx + 1} ${mName}</strong>: ROC-AUC <strong>${m.roc_auc.toFixed(4)}</strong>, PR-AUC <strong>${(m.pr_auc ?? 0).toFixed(4)}</strong>, F1 <strong>${m.f1_score.toFixed(4)}</strong> @ threshold ${(m.threshold ?? 0.5).toFixed(2)}.`;
     }
   );
 
-  const topRoc = report.models.slice(0, 6).map((m) => ({
-    x: m.roc_curve.fpr,
-    y: m.roc_curve.tpr,
-    mode: "lines",
-    name: `${m.model} (${m.roc_auc.toFixed(3)})`,
-    hovertemplate: `<b>${m.model}</b><br>FPR: %{x:.2f} | TPR: %{y:.2f}<extra></extra>`,
-  }));
+  const topRoc = clsModels.slice(0, 6).map((m) => {
+    const mName = m.model_name || m.model;
+    return {
+      x: m.roc_curve.fpr,
+      y: m.roc_curve.tpr,
+      mode: "lines",
+      name: `${mName} (${m.roc_auc.toFixed(3)})`,
+      hovertemplate: `<b>${mName}</b><br>FPR: %{x:.2f} | TPR: %{y:.2f}<extra></extra>`,
+    };
+  });
   topRoc.push({
     x: [0, 1],
     y: [0, 1],
@@ -1169,7 +1251,7 @@ const SLIDER_FIELDS = new Set([
   "MonthlyIncome", "DistanceFromHome", "YearsAtCompany", "Age",
   "PercentSalaryHike", "JobLevel", "StockOptionLevel", "TotalWorkingYears",
 ]);
-const PILL_CATEGORICALS = new Set(["OverTime", "Gender", "MaritalStatus", "BusinessTravel"]);
+const PILL_CATEGORICALS = new Set(["OverTime", "BusinessTravel"]);
 
 function buildTab2Form() {
   const defaults = OVERVIEW.benchmarks.defaults;
@@ -1265,7 +1347,7 @@ function buildTab2Form() {
       const scenarios = {
         healthy: { ...def, MonthlyIncome: Math.max(def.MonthlyIncome, 8500), OverTime: "No", DistanceFromHome: 4, YearsAtCompany: 7, JobSatisfaction: 4, EnvironmentSatisfaction: 4, WorkLifeBalance: 3, StockOptionLevel: 2 },
         overtime_commute: { ...def, OverTime: "Yes", DistanceFromHome: 28, BusinessTravel: "Travel_Frequently", WorkLifeBalance: 1, JobSatisfaction: 2, YearsAtCompany: 2 },
-        underpaid_rookie: { ...def, Age: 24, MaritalStatus: "Single", JobLevel: 1, MonthlyIncome: 2200, PercentSalaryHike: 11, StockOptionLevel: 0, YearsAtCompany: 1, TotalWorkingYears: 2, OverTime: "Yes", JobSatisfaction: 1, EnvironmentSatisfaction: 1 },
+        underpaid_rookie: { ...def, Age: 24, JobLevel: 1, MonthlyIncome: 2200, PercentSalaryHike: 11, StockOptionLevel: 0, YearsAtCompany: 1, TotalWorkingYears: 2, OverTime: "Yes", JobSatisfaction: 1, EnvironmentSatisfaction: 1 },
         stalled_vet: { ...def, JobRole: peerRoles[0] || def.JobRole, YearsAtCompany: 8, YearsSinceLastPromotion: 7, MonthlyIncome: Math.round(def.MonthlyIncome * 0.75), NumCompaniesWorked: 5, JobSatisfaction: 2, StockOptionLevel: 0 },
       };
       const chosen = scenarios[pill.dataset.scenario];
@@ -1333,7 +1415,8 @@ async function runIndividualPrediction() {
 function renderSideForecast(data, attributes) {
   document.getElementById("sideRetentionPct").textContent = `${data.retention_pct}%`;
   document.getElementById("sideRiskPct").textContent = `${data.attrition_risk_pct}%`;
-  document.getElementById("sideModelTag").textContent = `Active Model: ${data.model_used}`;
+  const thrText = data.decision_threshold_pct ? ` | Thr ≥ ${data.decision_threshold_pct}%` : "";
+  document.getElementById("sideModelTag").textContent = `Calibrated Model: ${data.model_used}${thrText}`;
 
   const badge = document.getElementById("sideRiskBadge");
   badge.textContent = data.risk_tier;
@@ -1365,6 +1448,10 @@ function renderSideForecast(data, attributes) {
 
   document.getElementById("benchInputInc").textContent = `$${Number(attributes.MonthlyIncome || 0).toLocaleString()}`;
   document.getElementById("benchPeerInc").textContent = `$${Number(data.peer_median_income || 0).toLocaleString()}`;
+  const expIncEl = document.getElementById("benchExpectedInc");
+  if (expIncEl) {
+    expIncEl.textContent = `$${Number(data.predicted_expected_income || data.peer_median_income || 0).toLocaleString()}`;
+  }
   const diffEl = document.getElementById("benchDiffText");
   const gap = data.income_vs_peer_pct;
   diffEl.textContent =

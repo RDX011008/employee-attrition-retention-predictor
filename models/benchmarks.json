@@ -24,175 +24,11 @@
     "YearsSinceLastPromotion": 1,
     "YearsWithCurrManager": 3,
     "BusinessTravel": "Travel_Rarely",
-    "Department": "Sales",
+    "Department": "Research & Development",
     "EducationField": "Life Sciences",
-    "Gender": "Male",
     "JobRole": "Sales Executive",
-    "MaritalStatus": "Married",
     "OverTime": "No"
   },
-  "categorical_options": {
-    "BusinessTravel": [
-      "Non-Travel",
-      "Travel_Frequently",
-      "Travel_Rarely"
-    ],
-    "Department": [
-      "Human Resources",
-      "Research & Development",
-      "Sales"
-    ],
-    "EducationField": [
-      "Human Resources",
-      "Life Sciences",
-      "Marketing",
-      "Medical",
-      "Other",
-      "Technical Degree"
-    ],
-    "Gender": [
-      "Female",
-      "Male"
-    ],
-    "JobRole": [
-      "Healthcare Representative",
-      "Human Resources",
-      "Laboratory Technician",
-      "Manager",
-      "Manufacturing Director",
-      "Research Director",
-      "Research Scientist",
-      "Sales Executive",
-      "Sales Representative"
-    ],
-    "MaritalStatus": [
-      "Divorced",
-      "Married",
-      "Single"
-    ],
-    "OverTime": [
-      "No",
-      "Yes"
-    ]
-  },
-  "numeric_ranges": {
-    "Age": {
-      "min": 18,
-      "max": 60,
-      "median": 36
-    },
-    "DailyRate": {
-      "min": 102,
-      "max": 1499,
-      "median": 802
-    },
-    "DistanceFromHome": {
-      "min": 1,
-      "max": 29,
-      "median": 7
-    },
-    "Education": {
-      "min": 1,
-      "max": 5,
-      "median": 3
-    },
-    "EnvironmentSatisfaction": {
-      "min": 1,
-      "max": 4,
-      "median": 3
-    },
-    "HourlyRate": {
-      "min": 30,
-      "max": 100,
-      "median": 66
-    },
-    "JobInvolvement": {
-      "min": 1,
-      "max": 4,
-      "median": 3
-    },
-    "JobLevel": {
-      "min": 1,
-      "max": 5,
-      "median": 2
-    },
-    "JobSatisfaction": {
-      "min": 1,
-      "max": 4,
-      "median": 3
-    },
-    "MonthlyIncome": {
-      "min": 1009,
-      "max": 19999,
-      "median": 4919
-    },
-    "MonthlyRate": {
-      "min": 2094,
-      "max": 26999,
-      "median": 14236
-    },
-    "NumCompaniesWorked": {
-      "min": 0,
-      "max": 9,
-      "median": 2
-    },
-    "PercentSalaryHike": {
-      "min": 11,
-      "max": 25,
-      "median": 14
-    },
-    "PerformanceRating": {
-      "min": 3,
-      "max": 4,
-      "median": 3
-    },
-    "RelationshipSatisfaction": {
-      "min": 1,
-      "max": 4,
-      "median": 3
-    },
-    "StockOptionLevel": {
-      "min": 0,
-      "max": 3,
-      "median": 1
-    },
-    "TotalWorkingYears": {
-      "min": 0,
-      "max": 40,
-      "median": 10
-    },
-    "TrainingTimesLastYear": {
-      "min": 0,
-      "max": 6,
-      "median": 3
-    },
-    "WorkLifeBalance": {
-      "min": 1,
-      "max": 4,
-      "median": 3
-    },
-    "YearsAtCompany": {
-      "min": 0,
-      "max": 40,
-      "median": 5
-    },
-    "YearsInCurrentRole": {
-      "min": 0,
-      "max": 18,
-      "median": 3
-    },
-    "YearsSinceLastPromotion": {
-      "min": 0,
-      "max": 15,
-      "median": 1
-    },
-    "YearsWithCurrManager": {
-      "min": 0,
-      "max": 17,
-      "median": 3
-    }
-  },
-  "overall_median_income": 4919.0,
   "role_level_median_income": {
     "Healthcare Representative|2": 5738.0,
     "Healthcare Representative|3": 9854.0,
@@ -238,5 +74,158 @@
     "3": 4762.0,
     "4": 5341.5,
     "5": 6203.0
-  }
+  },
+  "categorical_options": {
+    "BusinessTravel": [
+      "Non-Travel",
+      "Travel_Frequently",
+      "Travel_Rarely"
+    ],
+    "Department": [
+      "Human Resources",
+      "Research & Development",
+      "Sales"
+    ],
+    "EducationField": [
+      "Human Resources",
+      "Life Sciences",
+      "Marketing",
+      "Medical",
+      "Other",
+      "Technical Degree"
+    ],
+    "JobRole": [
+      "Healthcare Representative",
+      "Human Resources",
+      "Laboratory Technician",
+      "Manager",
+      "Manufacturing Director",
+      "Research Director",
+      "Research Scientist",
+      "Sales Executive",
+      "Sales Representative"
+    ],
+    "OverTime": [
+      "No",
+      "Yes"
+    ]
+  },
+  "numeric_ranges": {
+    "Age": {
+      "min": 18.0,
+      "max": 60.0,
+      "median": 36.0
+    },
+    "DailyRate": {
+      "min": 102.0,
+      "max": 1499.0,
+      "median": 802.0
+    },
+    "DistanceFromHome": {
+      "min": 1.0,
+      "max": 29.0,
+      "median": 7.0
+    },
+    "Education": {
+      "min": 1.0,
+      "max": 5.0,
+      "median": 3.0
+    },
+    "EnvironmentSatisfaction": {
+      "min": 1.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "HourlyRate": {
+      "min": 30.0,
+      "max": 100.0,
+      "median": 66.0
+    },
+    "JobInvolvement": {
+      "min": 1.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "JobLevel": {
+      "min": 1.0,
+      "max": 5.0,
+      "median": 2.0
+    },
+    "JobSatisfaction": {
+      "min": 1.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "MonthlyIncome": {
+      "min": 1009.0,
+      "max": 19999.0,
+      "median": 4919.0
+    },
+    "MonthlyRate": {
+      "min": 2094.0,
+      "max": 26999.0,
+      "median": 14235.5
+    },
+    "NumCompaniesWorked": {
+      "min": 0.0,
+      "max": 9.0,
+      "median": 2.0
+    },
+    "PercentSalaryHike": {
+      "min": 11.0,
+      "max": 25.0,
+      "median": 14.0
+    },
+    "PerformanceRating": {
+      "min": 3.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "RelationshipSatisfaction": {
+      "min": 1.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "StockOptionLevel": {
+      "min": 0.0,
+      "max": 3.0,
+      "median": 1.0
+    },
+    "TotalWorkingYears": {
+      "min": 0.0,
+      "max": 40.0,
+      "median": 10.0
+    },
+    "TrainingTimesLastYear": {
+      "min": 0.0,
+      "max": 6.0,
+      "median": 3.0
+    },
+    "WorkLifeBalance": {
+      "min": 1.0,
+      "max": 4.0,
+      "median": 3.0
+    },
+    "YearsAtCompany": {
+      "min": 0.0,
+      "max": 40.0,
+      "median": 5.0
+    },
+    "YearsInCurrentRole": {
+      "min": 0.0,
+      "max": 18.0,
+      "median": 3.0
+    },
+    "YearsSinceLastPromotion": {
+      "min": 0.0,
+      "max": 15.0,
+      "median": 1.0
+    },
+    "YearsWithCurrManager": {
+      "min": 0.0,
+      "max": 17.0,
+      "median": 3.0
+    }
+  },
+  "global_median_income": 4919.0
 }
