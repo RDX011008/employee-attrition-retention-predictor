@@ -41,10 +41,12 @@ const ORDINAL_LABELS = {
 };
 
 const CHUNK = 65536;
-const MAX_BENCH_ROWS = 3200;
-const MAX_TREE_FULL_ROWS = 3600;
-const MAX_LR_FULL_ROWS = 8000;
-const SCORE_BATCH = 8192;
+const MAX_BENCH_ROWS = 1800;
+const MAX_LARGE_BENCH_ROWS = 1200;
+const MAX_TREE_FULL_ROWS = 2400;
+const MAX_LARGE_TREE_FULL_ROWS = 1600;
+const MAX_LR_FULL_ROWS = 6000;
+const SCORE_BATCH = 16384;
 
 let BASELINE = null;
 let ACTIVE_STATE = null;
@@ -1370,7 +1372,8 @@ function computeOOFTrainProbs(name, XTrain, yTrain, seedBase) {
 
 function trainAll13ClientModels(reqId, store, fallbackDefaults) {
   const rng = seededRng(42);
-  const { yesIdx, noIdx } = stratifiedSampleColumnarIndices(store, MAX_BENCH_ROWS, rng);
+  const benchCap = store.length > 25000 ? MAX_LARGE_BENCH_ROWS : MAX_BENCH_ROWS;
+  const { yesIdx, noIdx } = stratifiedSampleColumnarIndices(store, benchCap, rng);
 
   const nTestYes = Math.max(1, Math.round(yesIdx.length * 0.2));
   const nTestNo = Math.max(1, Math.round(noIdx.length * 0.2));
@@ -1386,6 +1389,14 @@ function trainAll13ClientModels(reqId, store, fallbackDefaults) {
   const XTrain = transformRows(trainRows, enc);
   const XTest = transformRows(testRows, enc);
 
+  // Internal 80/20 split strictly inside XTrain for fast, leak-free threshold tuning across all 10 classifiers
+  const XSubTr = [], ySubTr = [], XSubVa = [], ySubVa = [];
+  for (let i = 0; i < XTrain.length; i++) {
+    if (i % 5 === 0) { XSubVa.push(XTrain[i]); ySubVa.push(yTrain[i]); }
+    else { XSubTr.push(XTrain[i]); ySubTr.push(yTrain[i]); }
+  }
+  const hasInternalVal = XSubVa.length >= 6 && ySubVa.some((v) => v === 1) && ySubVa.some((v) => v === 0);
+
   const classifierSpecs = [
     ["Logistic Regression", "Classification"],
     ["Random Forest Classifier", "Classification"],
@@ -1400,23 +1411,26 @@ function trainAll13ClientModels(reqId, store, fallbackDefaults) {
   ];
 
   const clsResults = [];
-  const rawOOFMap = {};
   for (let i = 0; i < classifierSpecs.length; i++) {
     const [name, mType] = classifierSpecs[i];
-    postProgress(reqId, 3, 40 + Math.round(((i + 1) / 13) * 34), `Calibrating & tuning ${name} (${i + 1}/13)`);
-    const oofProbs = computeOOFTrainProbs(name, XTrain, yTrain, 42 + i);
-    const tunedT = tuneThresholdFromProbs(yTrain, oofProbs);
+    postProgress(reqId, 3, 40 + Math.round(((i + 1) / 13) * 34), `Tuning & evaluating ${name} (${i + 1}/13)`);
+    let tunedT = 0.50;
+    if (hasInternalVal) {
+      const subFn = fitNamedPredictor(name, XSubTr, ySubTr, seededRng(42 + i));
+      tunedT = tuneThresholdFromProbs(ySubVa, subFn(XSubVa));
+    }
     const predFn = fitNamedPredictor(name, XTrain, yTrain, seededRng(42 + i));
     clsResults.push(evaluateScores(name, mType, yTest, predFn(XTest), tunedT, false));
-    rawOOFMap[name] = oofProbs;
   }
 
   clsResults.sort((a, b) => (b.roc_auc !== a.roc_auc ? b.roc_auc - a.roc_auc : b.f1_score - a.f1_score));
   const bestName = clsResults[0].model_name;
 
-  // Platt calibration on winning classifier via OOF training probabilities (no test leakage)
-  const platt = fitPlattCalibration(rawOOFMap[bestName], yTrain);
-  const calTrainOOF = applyPlatt(rawOOFMap[bestName], platt);
+  // Full 3-fold OOF Platt calibration & threshold re-tuning strictly on winning classifier
+  postProgress(reqId, 3, 72, `Calibrating winner ${bestName} via 3-fold OOF Platt scaling...`);
+  const winnerOOFProbs = computeOOFTrainProbs(bestName, XTrain, yTrain, 42);
+  const platt = fitPlattCalibration(winnerOOFProbs, yTrain);
+  const calTrainOOF = applyPlatt(winnerOOFProbs, platt);
   const bestThreshold = tuneThresholdFromProbs(yTrain, calTrainOOF);
   const bestEvalFn = fitNamedPredictor(bestName, XTrain, yTrain, seededRng(42));
   const calTestProbs = applyPlatt(bestEvalFn(XTest), platt);
@@ -1446,7 +1460,8 @@ function trainAll13ClientModels(reqId, store, fallbackDefaults) {
 
   postProgress(reqId, 4, 80, `Fitting out-of-fold ${bestName} + ${bestIncName}...`);
 
-  const treeSlice = stratifiedSampleColumnarIndices(store, MAX_TREE_FULL_ROWS, seededRng(101));
+  const treeFullCap = store.length > 25000 ? MAX_LARGE_TREE_FULL_ROWS : MAX_TREE_FULL_ROWS;
+  const treeSlice = stratifiedSampleColumnarIndices(store, treeFullCap, seededRng(101));
   const bestIdxList = [...treeSlice.yesIdx, ...treeSlice.noIdx];
   const bestRows = bestIdxList.map((i) => store.materializeRow(i, fallbackDefaults));
   const fullEnc = fitEncoder(bestRows, NUMERIC_FEATURES, CATEGORICAL_FEATURES);

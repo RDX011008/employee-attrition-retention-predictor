@@ -4,10 +4,10 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: ["fix/**", "feat/**"]
+    branches: [main, "fix/**", "feat/**", "perf/**"]
 
 jobs:
-  test:
+  test-python:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -25,4 +25,49 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run Pandera, ML calibration, API/CORS, and Gradio tests
-        run: python -m pytest -v
+        run: pytest -v
+
+  test-js-worker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Syntax check and run headless ML Web Worker verification
+        run: |
+          node --check static/app.js
+          node --check static/client_engine.js
+          node --check static/ml_worker.js
+          node -e '
+            const fs = require("fs"), vm = require("vm"), assert = require("assert");
+            const baseline = JSON.parse(fs.readFileSync("docs/static_data/baseline.json", "utf8"));
+            const code = fs.readFileSync("docs/ml_worker.js", "utf8");
+            const replies = new Map();
+            const sandbox = {
+              console, Math, Date, Array, Object, Set, Map, Float32Array, Float64Array, Int32Array, Int16Array, Uint8Array, Uint16Array,
+              JSON, Number, String, Boolean, Error, TextDecoder, TextEncoder, ReadableStream,
+              importScripts: () => {},
+              fetch: async () => ({ ok: true, json: async () => baseline }),
+              postMessage: (m) => { if (m.type === "result" || m.type === "error") replies.get(m.reqId)(m); },
+              onmessage: null,
+            };
+            sandbox.self = sandbox;
+            vm.runInContext(code, vm.createContext(sandbox));
+            const rpc = (action, payload = {}) => new Promise((r) => { const id = Math.random(); replies.set(id, r); sandbox.onmessage({ data: { reqId: id, action, payload } }); });
+            (async () => {
+              const ov = (await rpc("getOverview")).result;
+              assert.strictEqual(ov.models_report.models.length, 10);
+              assert.strictEqual(ov.models_report.regression_models.length, 3);
+              assert.strictEqual(ov.calibrated, true);
+              const def = ov.benchmarks.defaults;
+              const pa = (await rpc("predict", { attributes: { ...def, Gender: "Female", MaritalStatus: "Single" } })).result;
+              const pb = (await rpc("predict", { attributes: { ...def, Gender: "Male", MaritalStatus: "Married" } })).result;
+              assert.strictEqual(pa.attrition_risk_pct, pb.attrition_risk_pct);
+              console.log("CI NODE WORKER VERIFICATION PASSED");
+            })().catch((e) => { console.error(e); process.exit(1); });
+          '
