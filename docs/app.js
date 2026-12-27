@@ -1334,6 +1334,10 @@ function buildTab2Form() {
   setFormValues(defaults);
 
   const formEl = document.getElementById("predictForm");
+  formEl.onsubmit = (e) => {
+    e.preventDefault();
+    runIndividualPrediction();
+  };
   formEl.removeEventListener("input", schedulePrediction);
   formEl.removeEventListener("change", schedulePrediction);
   formEl.addEventListener("input", schedulePrediction);
