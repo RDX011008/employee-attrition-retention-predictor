@@ -38,7 +38,7 @@ subprocess.check_call([
     sys.executable, "-m", "pip", "install", "-q",
     "gradio==6.34.0", "plotly>=5.24.0", "xgboost>=2.1.0",
     "openpyxl>=3.1.2", "pandas>=2.2.0", "numpy>=1.26.0",
-    "scikit-learn>=1.5.0", "joblib>=1.4.0", "pandera>=0.20.0",
+    "scikit-learn==1.6.1", "joblib>=1.4.0", "pandera>=0.20.0",
 ])
 
 REPO_URL = "https://github.com/RDX011008/employee-attrition-retention-predictor.git"

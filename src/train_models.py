@@ -78,8 +78,10 @@ from src.eda_utils import compute_data_info, compute_eda_payload
 
 
 MAX_BENCHMARK_ROWS = 3500
+MAX_LARGE_BENCHMARK_ROWS = 2200
 MAX_OOF_FULL_ROWS = 25000
-MAX_PRODUCTION_TRAIN_ROWS = 8000
+MAX_PRODUCTION_TRAIN_ROWS = 6000
+LARGE_SCORE_CHUNK = 50000
 
 
 def build_preprocessor(
@@ -489,10 +491,14 @@ def compute_oof_active_probabilities(
         }
         return np.clip(oof_probs, 0.005, 0.995), prod_cal, meta
 
-    # Large dataset (>25k rows): hold out a stratified 8k training slice & score it OOF; score remaining rows out-of-sample
+    # Large dataset (>25k rows): hold out stratified training slice & score it OOF; score rest in 50k vectorized batches.
+    est_name = type(best_estimator).__name__
+    is_heavy_kernel = est_name in ("SVC", "KNeighborsClassifier")
+    prod_rows = min(2500 if is_heavy_kernel else MAX_PRODUCTION_TRAIN_ROWS, n_total - 10)
+
     all_idx = np.arange(n_total)
     sample_idx, rest_idx = train_test_split(
-        all_idx, train_size=MAX_PRODUCTION_TRAIN_ROWS, stratify=y_full, random_state=42
+        all_idx, train_size=prod_rows, stratify=y_full, random_state=42
     )
     X_sub = X_full.iloc[sample_idx]
     y_sub = y_full[sample_idx]
@@ -501,17 +507,25 @@ def compute_oof_active_probabilities(
     oof_probs = np.zeros(n_total, dtype=float)
     inner_cv = 2
 
-    for tr_local, va_local in splitter.split(X_sub, y_sub):
-        fold_pipe = Pipeline(
-            [
-                ("preprocessor", build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)),
-                ("model", clone(best_estimator)),
-            ]
-        )
-        cal_fold = CalibratedClassifierCV(estimator=fold_pipe, method="sigmoid", cv=inner_cv)
-        cal_fold.fit(X_sub.iloc[tr_local], y_sub[tr_local])
-        oof_probs[sample_idx[va_local]] = cal_fold.predict_proba(X_sub.iloc[va_local])[:, 1]
+    # Pre-transform X_sub once cleanly per outer fold / chunk scorer
+    shared_pre = build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)
+    X_sub_arr = shared_pre.fit_transform(X_sub).astype(np.float32)
 
+    for tr_local, va_local in splitter.split(X_sub_arr, y_sub):
+        cal_fold = CalibratedClassifierCV(estimator=clone(best_estimator), method="sigmoid", cv=inner_cv)
+        cal_fold.fit(X_sub_arr[tr_local], y_sub[tr_local])
+        oof_probs[sample_idx[va_local]] = cal_fold.predict_proba(X_sub_arr[va_local])[:, 1]
+
+    # Single vectorized preprocessor + CalibratedClassifierCV for ultra-fast 50k-row chunk inference
+    fast_cal = CalibratedClassifierCV(estimator=clone(best_estimator), method="sigmoid", cv=min(3, min_cls))
+    fast_cal.fit(X_sub_arr, y_sub)
+
+    for start in range(0, len(rest_idx), LARGE_SCORE_CHUNK):
+        batch_ids = rest_idx[start : start + LARGE_SCORE_CHUNK]
+        X_batch = shared_pre.transform(X_full.iloc[batch_ids]).astype(np.float32)
+        oof_probs[batch_ids] = fast_cal.predict_proba(X_batch)[:, 1]
+
+    # Canonical sklearn CalibratedClassifierCV Pipeline for single-profile Tab 2 simulation & export compatibility
     prod_pipe = Pipeline(
         [
             ("preprocessor", build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)),
@@ -521,13 +535,8 @@ def compute_oof_active_probabilities(
     prod_cal = CalibratedClassifierCV(estimator=prod_pipe, method="sigmoid", cv=min(3, min_cls))
     prod_cal.fit(X_sub, y_sub)
 
-    chunk = 10000
-    for start in range(0, len(rest_idx), chunk):
-        batch_ids = rest_idx[start : start + chunk]
-        oof_probs[batch_ids] = prod_cal.predict_proba(X_full.iloc[batch_ids])[:, 1]
-
     meta = {
-        "scoring_mode": "5-fold OOF + Held-Out Out-of-Sample Scoring",
+        "scoring_mode": f"5-fold OOF ({prod_rows:,}-row slice) + Held-Out Out-of-Sample Scoring",
         "in_sample_leakage": False,
     }
     return np.clip(oof_probs, 0.005, 0.995), prod_cal, meta
@@ -536,10 +545,15 @@ def compute_oof_active_probabilities(
 def train_and_evaluate_dataset(
     df_raw: pd.DataFrame,
     fallback_defaults: dict[str, Any] | None = None,
+    already_aligned: bool = False,
 ) -> dict[str, Any]:
     """Train 10 Attrition classifiers + 3 MonthlyIncome regressors, calibrate champion, and compute OOF scores."""
     warnings.filterwarnings("ignore", category=UserWarning)
-    cleaned_df, has_target = align_model_dataframe(df_raw, fallback_defaults=fallback_defaults)
+    if already_aligned and TARGET_COL in df_raw.columns:
+        cleaned_df = df_raw
+        has_target = True
+    else:
+        cleaned_df, has_target = align_model_dataframe(df_raw, fallback_defaults=fallback_defaults)
     if not has_target:
         raise ValueError("Target column 'Attrition' is required to train and evaluate models.")
 
@@ -549,10 +563,11 @@ def train_and_evaluate_dataset(
     if len(cleaned_df) < 10:
         raise ValueError("At least 10 labeled rows are required to train and evaluate models.")
 
-    # Stratified sample for comparative benchmarking if dataset exceeds 3,500 rows
-    if len(cleaned_df) > MAX_BENCHMARK_ROWS:
+    # Stratified sample for comparative benchmarking (2,200 rows at >25k scale to keep CV responsive)
+    bench_cap = MAX_LARGE_BENCHMARK_ROWS if len(cleaned_df) > MAX_OOF_FULL_ROWS else MAX_BENCHMARK_ROWS
+    if len(cleaned_df) > bench_cap:
         train_slice, _ = train_test_split(
-            cleaned_df, train_size=MAX_BENCHMARK_ROWS, stratify=y_all, random_state=42
+            cleaned_df, train_size=bench_cap, stratify=y_all, random_state=42
         )
         work_df = train_slice.reset_index(drop=True)
     else:
@@ -577,31 +592,26 @@ def train_and_evaluate_dataset(
     cv_folds = max(2, min(3, min_train_cls))
     cv_splitter = StratifiedKFold(n_splits=cv_folds, shuffle=True, random_state=42)
 
+    # Pre-transform train/test feature matrices once across all 10 classifiers
+    bench_pre = build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)
+    X_tr_arr = bench_pre.fit_transform(X_train_cls).astype(np.float32)
+    X_te_arr = bench_pre.transform(X_test_cls).astype(np.float32)
+
     # Task A: 10 Attrition Classifiers (with leak-free OOF threshold tuning on X_train)
     cls_metrics_list: list[dict[str, Any]] = []
     trained_estimators: dict[str, Any] = {}
     raw_oof_map: dict[str, np.ndarray] = {}
 
     for name, model_type, estimator in get_10_classifiers():
-        raw_pipe = Pipeline(
-            [
-                ("preprocessor", build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)),
-                ("model", clone(estimator)),
-            ]
-        )
+        est_clone = clone(estimator)
         oof_train_probs = cross_val_predict(
-            raw_pipe, X_train_cls, y_train_cls, cv=cv_splitter, method="predict_proba", n_jobs=1
+            est_clone, X_tr_arr, y_train_cls, cv=cv_splitter, method="predict_proba", n_jobs=1
         )[:, 1]
         tuned_t = tune_threshold_from_probs(y_train_cls, oof_train_probs)
 
-        fitted_pipe = Pipeline(
-            [
-                ("preprocessor", build_preprocessor(NUMERIC_FEATURES, CATEGORICAL_FEATURES)),
-                ("model", clone(estimator)),
-            ]
-        )
-        fitted_pipe.fit(X_train_cls, y_train_cls)
-        y_test_prob = fitted_pipe.predict_proba(X_test_cls)[:, 1]
+        fitted_est = clone(estimator)
+        fitted_est.fit(X_tr_arr, y_train_cls)
+        y_test_prob = fitted_est.predict_proba(X_te_arr)[:, 1]
 
         cls_metrics_list.append(
             evaluate_classifier(
@@ -731,6 +741,7 @@ def main() -> None:
         "decision_threshold": result["decision_threshold"],
         "income_model_name": result["best_income_model_name"],
         "income_pipeline": result["income_pipeline"],
+        "baseline_oof_probs": result["oof_probs"].astype(np.float32),
         "calibrated": True,
         "calibration_method": "CalibratedClassifierCV (sigmoid)",
         "feature_columns": ALL_MODEL_FEATURES,

@@ -36,7 +36,7 @@ from src.validation import DatasetValidationError, validate_hr_dataframe
 
 
 LARGE_SCORE_THRESHOLD = 10000
-CHUNK_SIZE = 10000
+CHUNK_SIZE = 50000
 
 
 def load_baseline_state() -> dict[str, Any]:
@@ -60,9 +60,7 @@ def load_baseline_state() -> dict[str, Any]:
     raw_df = pd.read_csv(DEFAULT_CSV_PATH)
     cleaned_df, _ = align_model_dataframe(raw_df, fallback_defaults=benchmarks["defaults"])
 
-    # Compute out-of-fold baseline probabilities or score safely for active Top 10 preview
-    # Baseline precomputed best_bundle is evaluated out-of-sample when uploaded; on initial baseline load
-    # score via predict_proba cleanly (and exclude Attrition == 'Yes' from Top 10!)
+    base_oof = best_bundle.get("baseline_oof_probs")
     return build_scored_state(
         df_scored=cleaned_df,
         dataset_name="Company Baseline Dataset (employee_attrition.csv)",
@@ -75,7 +73,7 @@ def load_baseline_state() -> dict[str, Any]:
         benchmarks=benchmarks,
         eda_summary=eda_summary,
         retrained=False,
-        precomputed_probs=None,
+        precomputed_probs=base_oof,
     )
 
 
@@ -235,6 +233,25 @@ def predict_expected_income(
         return None
 
 
+def parse_uploaded_path(filepath: str) -> tuple[str, pd.DataFrame]:
+    """Read an uploaded CSV/Excel directly from disk path cleanly without byte-buffer duplication."""
+    fname = filepath.replace("\\", "/").split("/")[-1]
+    lower = fname.lower().strip()
+    try:
+        if lower.endswith(".csv"):
+            df_raw = pd.read_csv(filepath, low_memory=False)
+        elif lower.endswith((".xlsx", ".xls")):
+            engine = "openpyxl" if lower.endswith(".xlsx") else None
+            df_raw = pd.read_excel(filepath, engine=engine)
+        else:
+            raise DatasetValidationError("Unsupported file type. Please upload an .xlsx, .xls, or .csv spreadsheet.")
+    except DatasetValidationError:
+        raise
+    except Exception as exc:
+        raise DatasetValidationError(f"Could not parse spreadsheet '{fname}': {exc}") from exc
+    return fname, df_raw
+
+
 def parse_uploaded_bytes(filename: str, content: bytes) -> pd.DataFrame:
     """Parse CSV/Excel upload bytes cleanly or raise DatasetValidationError."""
     lower = (filename or "").lower().strip()
@@ -268,7 +285,9 @@ def process_uploaded_dataframe(
     cleaned_probe, has_target = align_model_dataframe(validated, fallback_defaults=base_defaults)
 
     if has_target and len(np.unique(cleaned_probe[TARGET_COL].to_numpy())) >= 2:
-        trained = train_and_evaluate_dataset(cleaned_probe, fallback_defaults=base_defaults)
+        trained = train_and_evaluate_dataset(
+            cleaned_probe, fallback_defaults=base_defaults, already_aligned=True
+        )
         new_state = build_scored_state(
             df_scored=trained["cleaned_df"],
             dataset_name=filename,

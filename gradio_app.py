@@ -21,7 +21,7 @@ import pandas as pd
 from src.constants import ALL_MODEL_FEATURES, ORDINAL_LABELS, SAMPLE_EXCEL_PATH
 from src.service import (
     load_baseline_state,
-    parse_uploaded_bytes,
+    parse_uploaded_path,
     process_uploaded_dataframe,
 )
 from src.validation import DatasetValidationError
@@ -362,9 +362,7 @@ def build_gradio_app() -> tuple[gr.Blocks, dict[str, Any]]:
                 return _render_full_state(cur_sid, cur_state, f"**Active Dataset:** `{cur_state['dataset_name']}`")
             progress(0.15, desc="Validating spreadsheet schema via Pandera...")
             try:
-                raw_bytes = open(filepath, "rb").read()
-                fname = filepath.replace("\\", "/").split("/")[-1]
-                df_raw = parse_uploaded_bytes(fname, raw_bytes)
+                fname, df_raw = parse_uploaded_path(filepath)
                 progress(0.45, desc="Training 10 classifiers + 3 salary regressors & OOF scoring...")
                 new_state, note = process_uploaded_dataframe(df_raw, fname, _BASELINE_TEMPLATE)
                 set_session_state(cur_sid, new_state)

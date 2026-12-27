@@ -223,8 +223,13 @@ def validate_hr_dataframe(
             )
 
     present_cols = set(df.columns)
+    orig_int_cols = {
+        col for col in NUMERIC_FEATURES if col in present_cols and pd.api.types.is_integer_dtype(df[col])
+    }
     for col in NUMERIC_FEATURES:
-        if col in present_cols:
+        if col in present_cols and not pd.api.types.is_numeric_dtype(df[col]):
+            _validate_numeric_column(df, col)
+        elif col in present_cols:
             _validate_numeric_column(df, col)
 
     schema = _build_pandera_schema(present_cols)
@@ -235,12 +240,16 @@ def validate_hr_dataframe(
         reason = getattr(exc, "check", None) or str(exc)
         raise DatasetValidationError(f"Schema validation failed: {exc}") from exc
 
-    # Preserve readable integer dtypes where appropriate
+    # Preserve readable integer dtypes cleanly (avoid heavy full-column float conversion checks on native int cols)
     for col in NUMERIC_FEATURES:
         if col in validated.columns:
             series = validated[col]
-            if np.all(np.isclose(series.to_numpy(dtype=float), np.round(series.to_numpy(dtype=float)))):
-                validated[col] = series.round().astype(int)
+            if col in orig_int_cols:
+                validated[col] = series.astype(np.int64)
+            else:
+                arr = series.to_numpy(dtype=float)
+                if np.all(arr == np.floor(arr)):
+                    validated[col] = series.astype(np.int64)
 
     return validated
 
